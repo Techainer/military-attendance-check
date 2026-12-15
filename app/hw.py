@@ -226,8 +226,15 @@ class Settings:
     stream_fps: int
     ai_backend: str               # "auto" | "openvino" | "pt" | "cuda"
     face_providers: tuple
-    hw_profile_used: bool
-    signature: str = field(repr=False)
+    gpus: tuple = (0,)            # chỉ số GPU dùng cho AI (AI_GPUS=auto|0,1)
+    yolo_trt: bool = False        # YOLO chạy TensorRT FP16 (AI_TRT)
+    yolo_batch: bool = False      # gộp batch YOLO chéo camera (YOLO_BATCH)
+    yolo_max_batch: int = 16
+    batch_wait_ms: float = 4.0
+    face_trt: bool = False        # InsightFace dùng TensorrtExecutionProvider
+    trt_cache_dir: str = "data/models/trt"
+    hw_profile_used: bool = False
+    signature: str = field(default="", repr=False)
 
 
 def _device_defaults(device: str) -> dict:
@@ -246,6 +253,58 @@ def _device_defaults(device: str) -> dict:
         "max_face_rescans": 1,
         "ai_fps": 4,
     }
+
+
+def parse_gpus(spec: str, visible: int) -> tuple:
+    """AI_GPUS: "auto"/"" = mọi GPU nhìn thấy; "0,1" = danh sách chỉ số. Chỉ số
+    ngoài phạm vi bị bỏ (kèm cảnh báo); rỗng thì dùng GPU 0. Hàm thuần, test được."""
+    spec = (spec or "").strip().lower()
+    n = max(1, visible)
+    if spec in ("", "auto", "all"):
+        return tuple(range(n))
+    out = []
+    for tok in spec.replace(";", ",").split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        try:
+            i = int(tok)
+        except ValueError:
+            logger.warning("AI_GPUS: bỏ qua '%s' (không phải số)", tok)
+            continue
+        if 0 <= i < n and i not in out:
+            out.append(i)
+        else:
+            logger.warning("AI_GPUS: GPU %s không tồn tại (máy có %d GPU), bỏ qua", i, n)
+    return tuple(out) or (0,)
+
+
+def _visible_gpu_count() -> int:
+    try:
+        import torch
+        return int(torch.cuda.device_count())
+    except Exception:
+        return len(_nvidia_gpu_names())
+
+
+def _env_flag(name: str, default: str = "auto") -> str:
+    return os.environ.get(name, default).strip().lower() or default
+
+
+def _trt_importable() -> bool:
+    try:
+        import tensorrt  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _ort_trt_available() -> bool:
+    try:
+        import onnxruntime as ort
+        return "TensorrtExecutionProvider" in ort.get_available_providers()
+    except Exception:
+        return False
 
 
 def _env_int(name: str, default: int) -> int:
@@ -286,6 +345,20 @@ def settings() -> Settings:
     face_providers = ("CUDAExecutionProvider", "CPUExecutionProvider") if device == "cuda" \
         else ("CPUExecutionProvider",)
 
+    # --- GPU: nhiều card, TensorRT, gộp batch chéo camera (chỉ khi device=cuda) ---
+    on_cuda = device == "cuda"
+    gpus = parse_gpus(os.environ.get("AI_GPUS", "auto"), _visible_gpu_count()) if on_cuda else (0,)
+    # AI_TRT: auto = dùng TensorRT nếu import được; 1 = ép (lỗi vẫn rơi về PyTorch);
+    # 0 = tắt. Engine build lúc chạy đầu, lưu ở trt_cache_dir (xem app/trt_engine.py).
+    trt_flag = _env_flag("AI_TRT")
+    yolo_trt = on_cuda and trt_flag not in ("0", "off", "false", "no") and \
+        (trt_flag in ("1", "on", "true", "yes") or _trt_importable())
+    # Gộp batch chéo camera cần tensor GPU (torch) -> chỉ bật trên CUDA.
+    yolo_batch = on_cuda and _env_flag("YOLO_BATCH", "1") not in ("0", "off", "false", "no")
+    face_trt = on_cuda and _env_flag("FACE_TRT") not in ("0", "off", "false", "no") and \
+        (_env_flag("FACE_TRT") in ("1", "on", "true", "yes") or _ort_trt_available())
+    trt_cache_dir = os.environ.get("TRT_CACHE_DIR", "").strip() or "data/models/trt"
+
     return Settings(
         device=device, threads=threads,
         yolo_model=yolo_model, yolo_imgsz=yolo_imgsz,
@@ -293,6 +366,10 @@ def settings() -> Settings:
         max_face_rescans=max_face_rescans,
         ai_fps=ai_fps, stream_fps=stream_fps,
         ai_backend=ai_backend, face_providers=face_providers,
+        gpus=gpus, yolo_trt=yolo_trt, yolo_batch=yolo_batch,
+        yolo_max_batch=max(1, _env_int("YOLO_MAX_BATCH", 16)),
+        batch_wait_ms=float(os.environ.get("YOLO_BATCH_WAIT_MS", "4") or 4),
+        face_trt=face_trt, trt_cache_dir=trt_cache_dir,
         hw_profile_used=profile is not None,
         signature=hardware_signature(),
     )
@@ -315,6 +392,9 @@ def describe() -> str:
         f"[hw] YOLO: model={s.yolo_model} imgsz={s.yolo_imgsz} backend={s.ai_backend}\n"
         f"[hw] Face: model={s.face_model} det_size={s.face_det_size} "
         f"max_rescans={s.max_face_rescans} providers={s.face_providers}\n"
+        f"[hw] GPU: gpus={list(s.gpus)} yolo_trt={s.yolo_trt} batch={s.yolo_batch}"
+        f"(max {s.yolo_max_batch}, wait {s.batch_wait_ms}ms) face_trt={s.face_trt} "
+        f"cache={s.trt_cache_dir}\n"
         f"[hw] fps: AI={s.ai_fps} stream={s.stream_fps}"
     )
 
@@ -329,6 +409,42 @@ def apply_torch_threads() -> None:
         torch.set_num_threads(settings().threads)
     except ImportError:
         pass
+
+
+def face_providers_for(gpu: int = 0, trt: Optional[bool] = None) -> list:
+    """Danh sách provider onnxruntime cho InsightFace trên GPU ``gpu``.
+
+    TensorRT EP (FP16, cache engine trong TRT_CACHE_DIR/ort-<tên GPU>) đứng đầu nếu
+    bật, rồi CUDA, rồi CPU: TensorRT không nạp được (thiếu libnvinfer, dựng lỗi)
+    thì onnxruntime tự rơi xuống provider kế tiếp. Hình dạng vào của InsightFace
+    cố định (det: 1x3xDxD, rec: Nx3x112x112) nên engine dựng một lần rồi dùng lại.
+    """
+    s = settings()
+    if s.device != "cuda":
+        return list(s.face_providers)
+    use_trt = s.face_trt if trt is None else trt
+    out: list = []
+    if use_trt:
+        try:
+            import torch
+            name = torch.cuda.get_device_name(gpu)
+        except Exception:
+            name = "gpu"
+        import re
+        cache = Path(s.trt_cache_dir) / ("ort-" + re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower())
+        cache.mkdir(parents=True, exist_ok=True)
+        out.append(("TensorrtExecutionProvider", {
+            "device_id": gpu,
+            "trt_fp16_enable": True,
+            "trt_engine_cache_enable": True,
+            "trt_engine_cache_path": str(cache),
+            "trt_timing_cache_enable": True,
+            "trt_timing_cache_path": str(cache),
+            "trt_max_workspace_size": 2 << 30,
+        }))
+    out.append(("CUDAExecutionProvider", {"device_id": gpu}))
+    out.append("CPUExecutionProvider")
+    return out
 
 
 def ort_session_options():
