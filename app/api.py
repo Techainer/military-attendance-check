@@ -322,6 +322,13 @@ async def _retention_loop():
     """Chạy dọn dẹp file sự kiện cũ và mồ côi theo lịch trình."""
     global _retention_task
 
+    # Mỗi camera dùng thread cho quét mặt (+ vài việc khác) qua asyncio.to_thread;
+    # pool mặc định (min(32, CPU+4)) cạn khi chạy hàng chục camera.
+    import concurrent.futures
+    asyncio.get_running_loop().set_default_executor(
+        concurrent.futures.ThreadPoolExecutor(
+            max_workers=int(os.environ.get("AI_THREADPOOL", "128")), thread_name_prefix="horus"))
+
     enabled = int(os.environ.get("RETENTION_ENABLED", "1"))
     if not enabled:
         print("[Retention] Disabled by RETENTION_ENABLED=0")

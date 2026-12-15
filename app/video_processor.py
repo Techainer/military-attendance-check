@@ -996,7 +996,8 @@ class VideoProcessor:
     ):
         self.camera_id = camera_id
         self.camera_name = camera_name or camera_id
-        self.detector = PersonDetector(model_name=os.environ.get("YOLO_MODEL", "yolo11s.pt"))
+        self.detector = PersonDetector(model_name=os.environ.get("YOLO_MODEL", "yolo11s.pt"),
+                                       camera_id=camera_id)
         # Model nhận diện khuôn mặt dùng chung được: nó không giữ trạng thái của
         # riêng luồng nào. Bộ phát hiện người thì mỗi camera một bản vì có tracker.
         self.face_engine = face_engine or FaceEngine()
@@ -1910,8 +1911,8 @@ class VideoProcessor:
                     detect_offset = (0, 0)
 
                 detection, recognized_faces = await asyncio.gather(
-                    asyncio.to_thread(self.detector.detect_persons, detect_frame, detect_offset),
-                    asyncio.to_thread(self.face_engine.recognize_faces_in_frame, frame),
+                    self.detector.detect_persons_async(detect_frame, detect_offset),
+                    asyncio.to_thread(self.face_engine.recognize_faces_in_frame, frame, self.detector.gpu),
                 )
                 person_boxes = detection['boxes']
                 confidences = detection['confidences']
@@ -1984,7 +1985,7 @@ class VideoProcessor:
                                                extra_budget=2 if (self._open_incidents or self._naming_watch) else 0)
                 if regions:
                     rescanned = await asyncio.to_thread(
-                        self.face_engine.recognize_in_regions, frame, regions
+                        self.face_engine.recognize_in_regions, frame, regions, self.detector.gpu
                     )
                     matched_face_boxes += self._assign_faces(
                         rescanned, person_boxes, priority_indices, claimed_boxes, assignments
@@ -2344,6 +2345,7 @@ class VideoProcessor:
             reader.stop()
             self.reader = None
             clear_frames(self.camera_id)
+            self.detector.close()  # trả GPU đã gán cho camera này
 
             if self.attendance is not None and self.attendance.session is not None:
                 if self._stop_requested:

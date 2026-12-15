@@ -1,9 +1,12 @@
 """Person detection module using YOLO v8/v11 with multi-object tracking."""
 
+import asyncio
+import itertools
 import os
 import time
+import weakref
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 import yaml
@@ -112,8 +115,17 @@ if YOLO_TRACKER not in ("bytetrack", "botsort"):
 YOLO_TRACKER_REID = os.environ.get("YOLO_TRACKER_REID", "0").strip() == "1"
 
 
+_TOKENS = itertools.count(1)
+
+
 class PersonDetector:
     """Detects and tracks persons in video frames using YOLO."""
+
+    # Mặc định cho đường gộp batch (tắt) — object.__new__ trong test không qua __init__
+    gpu: Optional[int] = None
+    _hub = None
+    _backend = None
+    _tracker = None
 
     # Track phải xuất hiện đủ số lượt này mới được giữ lại khi bị che
     MIN_HITS_TO_HOLD = 3
@@ -138,7 +150,8 @@ class PersonDetector:
         model_name: str = None,
         conf: float = 0.25,
         imgsz: int = None,
-        occlusion_grace: float = OCCLUSION_GRACE_SECONDS
+        occlusion_grace: float = OCCLUSION_GRACE_SECONDS,
+        camera_id: str = "",
     ):
         """
         Initialize the person detector.
@@ -159,10 +172,32 @@ class PersonDetector:
         # OpenVINO/CPU không hỗ trợ half theo cách này nên chỉ bật khi có CUDA.
         self.half = self.device == "cuda"
 
-        resolved_path = self._resolve_model_path(model_name, settings)
-        self.model = YOLO(resolved_path)
-        if self.device == "cuda":
-            self.model.to("cuda")
+        self.camera_id = camera_id
+        # Chế độ gộp batch (GPU): model dùng chung theo GPU trong app/yolo_hub.py,
+        # detector chỉ giữ tracker riêng của camera. Không bật được (không CUDA,
+        # YOLO_BATCH=0, hub lỗi) thì rơi về model.track() riêng từng camera như cũ.
+        self.gpu: Optional[int] = None
+        self._hub = None
+        self._backend = None
+        self._tracker = None
+        self._token = next(_TOKENS)
+        self.model = None
+        if settings.yolo_batch:
+            try:
+                from app.yolo_hub import YoloHub
+                self._hub = YoloHub.get()
+                self._attach_args = (conf, YOLO_NMS_IOU, self.imgsz if imgsz else None)
+                self.gpu, self._backend = self._hub.attach(self._token, *self._attach_args)
+                self.imgsz = self._backend.imgsz
+                weakref.finalize(self, self._hub.detach, self._token)
+            except Exception as e:
+                print(f"[PersonDetector] Không bật được gộp batch GPU ({e}); dùng model riêng.")
+                self._hub = self._backend = None
+        if self._backend is None:
+            resolved_path = self._resolve_model_path(model_name, settings)
+            self.model = YOLO(resolved_path)
+            if self.device == "cuda":
+                self.model.to("cuda")
 
         # COCO dataset class 0 is 'person'
         self.person_class_id = 0
@@ -171,6 +206,8 @@ class PersonDetector:
         # track_id -> {box, conf, hits, last_seen}
         self._tracks: dict = {}
         self._tracker_cfg_path = self._write_tracker_config(settings.ai_fps)
+        if self._backend is not None:
+            self._tracker = self._make_tracker()
 
     @staticmethod
     def _resolve_model_path(model_name: str, settings) -> str:
@@ -228,9 +265,40 @@ class PersonDetector:
             # thay vì làm hỏng cả detector.
             return f"{YOLO_TRACKER}.yaml"
 
+    def _make_tracker(self):
+        """Tracker ultralytics riêng của camera (cùng cấu hình như model.track)."""
+        from ultralytics.trackers.track import TRACKER_MAP
+        from ultralytics.utils import IterableSimpleNamespace, YAML
+        cfg_path = self._tracker_cfg_path
+        cfg = YAML.load(cfg_path) if os.path.isfile(cfg_path) else dict(_BYTETRACK_DEFAULTS)
+        # ultralytics luôn khởi tạo tracker với frame_rate=30 (xem _write_tracker_config)
+        # BYTETracker.__init__/reset() gọi STrack.reset_id() — bộ đếm ID là BIẾN LỚP dùng
+        # chung mọi camera: tạo/reset tracker của camera B sẽ đưa bộ đếm về 0 và camera A
+        # sinh lại ID trùng track đang sống. Giữ nguyên bộ đếm để ID không đụng nhau.
+        from ultralytics.trackers.basetrack import BaseTrack
+        saved = BaseTrack._count
+        try:
+            return TRACKER_MAP[cfg["tracker_type"]](args=IterableSimpleNamespace(**cfg), frame_rate=30)
+        finally:
+            BaseTrack._count = saved
+
+    def close(self) -> None:
+        """Trả GPU đã gán (idempotent)."""
+        if self._hub is not None:
+            self._hub.detach(self._token)
+
     def reset(self) -> None:
         """Xoá trạng thái tracking khi bắt đầu một luồng video mới."""
         self._tracks.clear()
+        if self._hub is not None:
+            # (Re)start luồng: gán lại GPU ít việc nhất (close() đã trả chỗ cũ)
+            try:
+                self.gpu, self._backend = self._hub.attach(self._token, *self._attach_args)
+            except Exception as e:
+                print(f"[PersonDetector] gán lại GPU lỗi, giữ GPU cũ: {e}")
+        if getattr(self, "_tracker", None) is not None:
+            self._tracker = self._make_tracker()  # tracker mới, KHÔNG reset bộ đếm ID chung
+            return
         try:
             for tracker in getattr(self.model.predictor, "trackers", []) or []:
                 tracker.reset()
@@ -268,6 +336,28 @@ class PersonDetector:
                 return True
         return False
 
+    def _track_detections(self, dets: np.ndarray, frame: np.ndarray) -> list:
+        """Đưa detection thô (n,6: x1,y1,x2,y2,conf,cls) qua tracker của camera này
+        -> [(bbox, conf, track_id)] giống kết quả của model.track()."""
+        from ultralytics.engine.results import Boxes
+        h, w = frame.shape[:2]
+        boxes = Boxes(dets if len(dets) else np.zeros((0, 6), dtype=np.float32), (h, w))
+        tracks = self._tracker.update(boxes, frame)
+        out = []
+        for t in tracks:
+            x1, y1, x2, y2, tid, conf = t[:6]
+            out.append(((int(x1), int(y1), int(x2), int(y2)), float(conf), int(tid)))
+        return out
+
+    async def detect_persons_async(self, frame: np.ndarray, offset: Tuple[int, int] = (0, 0)) -> dict:
+        """Như ``detect_persons`` nhưng không chiếm thread: đợi lô GPU chung bằng
+        asyncio (hàng chục camera không cạn thread pool). Không có hub thì chạy
+        ``detect_persons`` trong thread."""
+        if self._backend is None:
+            return await asyncio.to_thread(self.detect_persons, frame, offset)
+        dets = await asyncio.wrap_future(self._backend.submit(frame))
+        return self._finish(self._track_detections(dets, frame), frame, offset)
+
     def detect_persons(self, frame: np.ndarray, offset: Tuple[int, int] = (0, 0)) -> dict:
         """
         Detect and track persons in a video frame.
@@ -285,6 +375,9 @@ class PersonDetector:
         Returns:
             Dictionary with count, boxes, confidences, track_ids, occluded flags
         """
+        if self._backend is not None:
+            dets = self._backend.submit(frame).result()
+            return self._finish(self._track_detections(dets, frame), frame, offset)
         results = self.model.track(
             frame,
             classes=[self.person_class_id],
@@ -297,11 +390,7 @@ class PersonDetector:
             verbose=False
         )
 
-        now = time.monotonic()
-        boxes, confidences, track_ids = [], [], []
-        seen_ids = set()
-        fallback_id = -1
-
+        raw = []
         for result in results:
             if result.boxes is None:
                 continue
@@ -309,25 +398,34 @@ class PersonDetector:
             ids = ids.int().tolist() if ids is not None else [None] * len(result.boxes)
             for box, tid in zip(result.boxes, ids):
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
-                bbox = (int(x1), int(y1), int(x2), int(y2))
-                conf = box.conf[0].item()
+                raw.append(((int(x1), int(y1), int(x2), int(y2)), box.conf[0].item(), tid))
+        return self._finish(raw, frame, offset)
 
-                if tid is None:
-                    # Chưa được gán ID: vẫn hiển thị nhưng không đưa vào bộ nhớ che khuất
-                    boxes.append(bbox)
-                    confidences.append(conf)
-                    track_ids.append(fallback_id)
-                    fallback_id -= 1
-                    continue
+    def _finish(self, raw: list, frame: np.ndarray, offset: Tuple[int, int]) -> dict:
+        """Phần sau tracker (dùng chung hai đường): nhớ track, bỏ box lồng, giữ
+        người bị che trong ``occlusion_grace``, cộng offset ROI."""
+        now = time.monotonic()
+        boxes, confidences, track_ids = [], [], []
+        seen_ids = set()
+        fallback_id = -1
 
-                seen_ids.add(tid)
-                entry = self._tracks.get(tid)
-                hits = (entry["hits"] + 1) if entry else 1
-                self._tracks[tid] = {"box": bbox, "conf": conf, "hits": hits, "last_seen": now}
-
+        for bbox, conf, tid in raw:
+            if tid is None:
+                # Chưa được gán ID: vẫn hiển thị nhưng không đưa vào bộ nhớ che khuất
                 boxes.append(bbox)
                 confidences.append(conf)
-                track_ids.append(tid)
+                track_ids.append(fallback_id)
+                fallback_id -= 1
+                continue
+
+            seen_ids.add(tid)
+            entry = self._tracks.get(tid)
+            hits = (entry["hits"] + 1) if entry else 1
+            self._tracks[tid] = {"box": bbox, "conf": conf, "hits": hits, "last_seen": now}
+
+            boxes.append(bbox)
+            confidences.append(conf)
+            track_ids.append(tid)
 
         # Bỏ box lồng trong box khác (1 người bị tách thành 2 box). Track của
         # box bị bỏ cũng xoá khỏi bộ nhớ che khuất để không hiện lại thành "ma".
