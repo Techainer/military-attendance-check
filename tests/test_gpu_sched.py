@@ -264,3 +264,36 @@ def test_detector_reset_clears_tracker():
     for _ in range(3):
         out = asyncio.run(det.detect_persons_async(frame))
     assert out["track_ids"][0] != first_id               # ID mới sau reset
+
+
+def test_face_rec_batches_across_calls():
+    from app.face_engine import FaceEngine
+    seen = []
+
+    class Rec:
+        input_size = (112, 112)
+
+        def get_feat(self, crops):
+            seen.append(len(crops))
+            return [np.full(512, 1.0, np.float32) for _ in crops]
+
+    class Det:
+        def detect(self, img, max_num=0, metric="default"):
+            b = np.array([[10, 10, 60, 60, 0.9]], dtype=np.float32)
+            k = np.array([[[20, 25], [50, 25], [35, 40], [25, 52], [48, 52]]], dtype=np.float32)
+            return b, k
+
+    class App:
+        models = {"detection": Det(), "recognition": Rec()}
+
+    fe = object.__new__(FaceEngine)
+    fe.app, fe._apps = App(), {}
+    from app.gpu_sched import MicroBatcher
+    rec = App.models["recognition"]
+    fe._batchers = {None: MicroBatcher(lambda c: list(rec.get_feat(c)), max_batch=8, max_wait_s=0.05)}
+    frame = np.zeros((100, 100, 3), np.uint8)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(lambda _: fe._faces(frame, None), range(4)))
+    assert all(len(r) == 1 and r[0].embedding.shape == (512,) for r in res)
+    assert max(seen) >= 2          # embedding của nhiều camera gộp cùng lượt

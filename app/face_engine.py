@@ -420,6 +420,53 @@ class FaceEngine:
                 print(f"[FaceEngine] Error loading InsightFace model: {ex}")
                 self.app = None
 
+    def _rec_batcher(self, gpu: Optional[int]):
+        """MicroBatcher gom ảnh mặt đã canh thẳng của MỌI camera trên cùng GPU thành
+        một lượt chạy w600k_r50 (batch động). None nếu không dùng được (CPU, tắt
+        FACE_BATCH, FACE_REC_MODEL ngoài) -> gọi app.get() như cũ. Bộ dò mặt SCRFD
+        (det_10g) giữ batch 1 vì đồ thị ONNX của insightface cố định batch=1."""
+        if not hasattr(self, "_batchers"):
+            self._batchers: Dict[object, object] = {}
+        if gpu in self._batchers:
+            return self._batchers[gpu]
+        b = None
+        try:
+            app = self.app_for(gpu)
+            rec = app.models.get("recognition") if app is not None else None
+            if (rec is not None and hw.settings().device == "cuda"
+                    and os.environ.get("FACE_BATCH", "1") != "0" and not FACE_REC_MODEL_PATH):
+                from app.gpu_sched import MicroBatcher
+                b = MicroBatcher(lambda crops, rec=rec: list(rec.get_feat(crops)),
+                                 max_batch=64, max_wait_s=hw.settings().batch_wait_ms / 1000.0,
+                                 name=f"face-rec-gpu{gpu}")
+        except Exception as e:
+            print(f"[FaceEngine] Không bật gộp batch nhận diện mặt: {e}")
+        self._batchers[gpu] = b
+        return b
+
+    def _faces(self, frame: np.ndarray, gpu: Optional[int]):
+        """Như app.get(frame) nhưng embedding gộp batch chéo camera (xem _rec_batcher)."""
+        app = self.app_for(gpu)
+        batcher = self._rec_batcher(gpu)
+        det = app.models.get("detection") if batcher is not None else None
+        if det is None:
+            return app.get(frame)
+        from insightface.app.common import Face
+        from insightface.utils import face_align
+        bboxes, kpss = det.detect(frame, max_num=0, metric="default")
+        if bboxes.shape[0] == 0:
+            return []
+        rec = app.models["recognition"]
+        faces, futs = [], []
+        for i in range(bboxes.shape[0]):
+            f = Face(bbox=bboxes[i, :4], kps=kpss[i] if kpss is not None else None,
+                     det_score=bboxes[i, 4])
+            faces.append(f)
+            futs.append(batcher.submit(face_align.norm_crop(frame, f.kps, image_size=rec.input_size[0])))
+        for f, fut in zip(faces, futs):
+            f.embedding = fut.result(10)
+        return faces
+
     def app_for(self, gpu: Optional[int]):
         """FaceAnalysis của GPU ``gpu`` (None / không có -> bản mặc định)."""
         return self._apps.get(gpu, self.app) if gpu is not None else self.app
@@ -969,7 +1016,7 @@ class FaceEngine:
         use_alt = getattr(self, "_alt_rec_session", None) is not None
 
         try:
-            for f in self.app_for(gpu).get(frame):
+            for f in self._faces(frame, gpu):
                 kps = getattr(f, "kps", None)
                 # FACE_REC_MODEL đặt -> InsightFace chỉ chạy detection (xem
                 # _init_insightface), f.embedding luôn None -> tính riêng bằng

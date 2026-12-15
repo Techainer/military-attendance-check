@@ -42,11 +42,14 @@ def load_frames(video, w, h, n=60):
     return frames
 
 
-async def cam_loop(i, det, fe, frames, fps, t_end, lat, done):
+async def cam_loop(i, det, fe, frames, fps, t_end, lat, done, gate=None):
     period, nxt, k = 1.0 / fps, time.perf_counter(), i * 7
     while time.perf_counter() < t_end:
-        nxt += period
         f = frames[k % len(frames)]; k += 1
+        if gate is not None:  # MotionGate thật của app: cảnh tĩnh -> hạ về AI_IDLE_FPS
+            from app.video_processor import AI_IDLE_FPS
+            period = 1.0 / (fps if gate.update(f) else AI_IDLE_FPS)
+        nxt += period
         t0 = time.perf_counter()
         coros = [det.detect_persons_async(f, (0, 0))]
         if fe is not None:
@@ -66,6 +69,7 @@ async def main():
     ap.add_argument("--secs", type=int, default=30); ap.add_argument("--video", default="")
     ap.add_argument("--width", type=int, default=1920); ap.add_argument("--height", type=int, default=1080)
     ap.add_argument("--no-face", action="store_true")
+    ap.add_argument("--static", action="store_true", help="cảnh tĩnh (1 khung lặp lại) + motion gating")
     a = ap.parse_args()
     import psutil, concurrent.futures
     asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(128))
@@ -80,11 +84,13 @@ async def main():
         fe.registered_faces = [{"id": "x"}]  # để không thoát sớm
         fe._gallery = lambda: np.zeros((1, 512), np.float32) if False else None
     frames = load_frames(a.video, a.width, a.height)
+    if a.static:
+        frames = frames[:1]
     dets = [PersonDetector(camera_id=f"cam{i}") for i in range(a.cams)]
     if fe is not None:
         # recognize_faces_in_frame thoát sớm nếu không có CSDL: gọi thẳng app.get để đo đúng tải mặt
         orig = fe.app_for
-        fe.recognize_faces_in_frame = lambda f, gpu=None: orig(gpu).get(f)
+        fe.recognize_faces_in_frame = lambda f, gpu=None: fe._faces(f, gpu)
     # chờ engine TRT dựng xong (nếu bật) rồi khởi động nóng
     from app.yolo_hub import YoloHub
     for _ in range(900):
@@ -94,6 +100,7 @@ async def main():
         await asyncio.sleep(1)
     print("backends:", {g: s["backend"] for g, s in (YoloHub.get().stats()["gpus"].items() if dets[0]._backend else {})},
           "gpu assign:", [d.gpu for d in dets])
+    from app.video_processor import MotionGate as MG
     lat, done = [], [0] * a.cams
     warm = time.perf_counter() + 5
     await asyncio.gather(*[cam_loop(i, d, fe, frames, a.fps, warm, [], [0] * a.cams) for i, d in enumerate(dets)])
@@ -103,7 +110,7 @@ async def main():
     async def sampler():
         while time.perf_counter() < t_end:
             gs.append(gpu_stats()); await asyncio.sleep(1)
-    await asyncio.gather(sampler(), *[cam_loop(i, d, fe, frames, a.fps, t_end, lat, done) for i, d in enumerate(dets)])
+    await asyncio.gather(sampler(), *[cam_loop(i, d, fe, frames, a.fps, t_end, lat, done, MG() if a.static else None) for i, d in enumerate(dets)])
     el = time.perf_counter() - t0
     cpu = proc.cpu_percent(None)
     fps = sorted(n / el for n in done)
