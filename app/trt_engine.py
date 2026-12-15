@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -81,7 +82,7 @@ def build_engine(model_path: str, engine_path: Path, onnx_path: Path, imgsz: int
         logger.info("[trt] xuất ONNX từ %s (imgsz=%d, batch động)", model_path, imgsz)
         out = YOLO(model_path).export(format="onnx", imgsz=imgsz, dynamic=True, simplify=False,
                                       opset=17, half=False, device=gpu_index, verbose=False)
-        os.replace(out, onnx_path)
+        shutil.move(str(out), str(onnx_path))
 
     tlog = trt.Logger(trt.Logger.WARNING)
     builder = trt.Builder(tlog)
