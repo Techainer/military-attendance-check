@@ -727,6 +727,32 @@ paths:
             text/event-stream:
               schema: { type: string }
 
+  /detections/stream:
+    get:
+      tags: [Camera]
+      summary: Kết quả AI của nhiều camera trên một kết nối SSE
+      description: |
+        Gộp khung phát hiện (hộp người, mặt, nhãn) của nhiều camera vào MỘT
+        kết nối `text/event-stream`, để lưới nhiều ô không vượt giới hạn ~6 kết
+        nối HTTP/1.1 mỗi origin của trình duyệt. Mỗi bản tin
+        `data: {"camera_id": "...", "payload": {...}}` — `payload` cùng dạng
+        với bản tin của `/cameras/{camera_id}/detections`. Không chứa khung hình.
+        Server gửi comment `:keepalive` mỗi 15 giây. Tối đa 64 camera.
+      parameters:
+        - name: cameras
+          in: query
+          required: true
+          description: Danh sách `camera_id` ngăn cách bằng dấu phẩy.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Luồng SSE
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '404':
+          description: Có camera_id không tồn tại.
+
   /events/{event_id}/ack:
     parameters:
       - name: event_id
