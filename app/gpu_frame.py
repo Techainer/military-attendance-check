@@ -212,3 +212,20 @@ def warp_affine_batch(src_chw, mats, out_size: int):
     grid = torch.stack([gx, gy], -1).reshape(n, S, S, 2)
     src = src_chw.float()[None].expand(n, -1, -1, -1)
     return F.grid_sample(src, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+
+
+_streams = {}
+
+
+def side_stream(device):
+    """Stream phụ dùng chung cho việc nhỏ (motion...) — tránh xếp hàng trên stream
+    mặc định cùng mọi thread khác. CPU tensor -> None (torch.cuda.stream(None) không làm gì)."""
+    torch = _torch()
+    if getattr(device, "type", "cpu") != "cuda":
+        return None
+    key = (device.index or 0, threading.get_ident())
+    st = _streams.get(key)
+    if st is None:
+        st = _streams[key] = torch.cuda.Stream(device=device, priority=-1)  # ưu tiên cao: việc nhỏ không chờ hết lô TensorRT
+    return st
+

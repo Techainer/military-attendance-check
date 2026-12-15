@@ -201,6 +201,12 @@ def faces(app, g: GpuFrame, gpu: Optional[int], batch_wait_s: float = 0.004, use
     """Danh sách ``insightface.app.common.Face`` (bbox, kps, det_score, embedding) cho
     khung GPU. ``embedding`` None nếu không có recognition (FACE_REC_MODEL ngoài);
     ``_aligned`` = ảnh mặt 112x112 BGR uint8 đã canh."""
+    import torch
+    with torch.cuda.stream(gpu_frame.side_stream(g.device)):
+        return _faces_impl(app, g, gpu, batch_wait_s, use_rec)
+
+
+def _faces_impl(app, g: GpuFrame, gpu, batch_wait_s: float, use_rec: bool):
     from insightface.app.common import Face
     det = app.models.get("detection")
     if det is None:

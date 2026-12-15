@@ -97,7 +97,14 @@ nvdec.reset_for_tests()
 check("thiếu thư viện -> rơi về CPU, không ném lỗi", nvdec.should_use("rtsp://x/y") is False)
 nvdec._probe = lambda: (True, "giả")
 nvdec.reset_for_tests()
+os.environ["NVDEC_AUTO_MAX_CORES"] = "100000"
 check("probe ok -> NVDEC", nvdec.should_use("rtsp://x/y") is True)
+os.environ["NVDEC_AUTO_MAX_CORES"] = "0"
+check("auto + máy nhiều nhân -> CPU", nvdec.should_use("rtsp://x/y") is False)
+os.environ["VIDEO_DECODER"] = "nvdec"
+check("nvdec ép bật dù nhiều nhân", nvdec.should_use("rtsp://x/y") is True)
+os.environ["VIDEO_DECODER"] = "auto"
+os.environ.pop("NVDEC_AUTO_MAX_CORES")
 cmd = nvdec.ffmpeg_cmd("rtsp://u:p@cam/s")
 check("RTSP ép TCP, chỉ copy không giải mã", "-rtsp_transport" in cmd and cmd[cmd.index("-rtsp_transport") + 1] == "tcp"
       and "copy" in cmd and "-re" not in cmd)

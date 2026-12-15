@@ -35,6 +35,28 @@ MAX_DECODER_INIT_FAILS = int(os.environ.get("NVDEC_MAX_INIT_FAILS", "2"))
 _avail_lock = threading.Lock()
 _avail: Optional[Tuple[bool, str]] = None
 _logged_mode = False
+_logged_cores = False
+
+
+def _current_cuda_ctx() -> int:
+    """Handle CUcontext đang gắn với thread (= primary context mà torch dùng) hoặc 0.
+
+    Để decoder dùng CHUNG context với torch: mỗi decoder tự tạo context riêng thì
+    GPU phải chia lát thời gian giữa hàng chục context (không MPS) -> YOLO/TensorRT
+    bị đứng hàng trăm ms khi có nhiều camera."""
+    if os.environ.get("NVDEC_SHARE_CTX", "1") == "0":
+        return 0
+    try:
+        import ctypes
+        import torch
+        torch.zeros(1, device="cuda")       # đảm bảo primary context đã gắn vào thread
+        cu = ctypes.CDLL("libcuda.so.1")
+        ctx = ctypes.c_void_p()
+        if cu.cuCtxGetCurrent(ctypes.byref(ctx)) != 0:
+            return 0
+        return int(ctx.value or 0)
+    except Exception:
+        return 0
 
 
 def mode() -> str:
@@ -81,16 +103,33 @@ def available(refresh: bool = False) -> bool:
 
 
 def reset_for_tests() -> None:
-    global _avail, _logged_mode
+    global _avail, _logged_mode, _logged_cores
     with _avail_lock:
-        _avail, _logged_mode = None, False
+        _avail, _logged_mode, _logged_cores = None, False, False
 
 
 def should_use(uri: str) -> bool:
     """Nguồn mạng + NVDEC sẵn sàng + không bị tắt => dùng NVDEC."""
     if mode() == "cpu" or "://" not in uri:
         return False
-    return available()
+    if not available():
+        return False
+    # auto: NVDEC để GIẢI PHÓNG CPU — máy nhiều nhân (CPU không phải điểm nghẽn) thì giải
+    # mã CPU hiện vẫn cho thông lượng cao hơn khi >=16 camera, nên
+    # chỉ tự bật trên máy ít nhân. VIDEO_DECODER=nvdec luôn bật.
+    if mode() == "auto":
+        limit = int(os.environ.get("NVDEC_AUTO_MAX_CORES", "16"))
+        cores = os.cpu_count() or 1
+        if cores > limit:
+            global _logged_cores
+            if not _logged_cores:
+                _logged_cores = True
+                msg = (f"[Decoder] auto: máy {cores} nhân > NVDEC_AUTO_MAX_CORES={limit} -> giải mã CPU "
+                       f"(đặt VIDEO_DECODER=nvdec để ép NVDEC)")
+                logger.warning(msg)
+                print(msg)
+            return False
+    return True
 
 
 def ffmpeg_cmd(uri: str, loop: bool = False) -> list:
@@ -213,16 +252,19 @@ def _make_cls():
                 return 0
 
             got = False
+            stream = None
             try:
                 demux = nvc.CreateDemuxer(read_cb)
                 codec = demux.GetNvCodecId()
                 self.width, self.height = int(demux.Width()), int(demux.Height())
                 self.codec = str(codec).split(".")[-1]
+                stream = torch.cuda.Stream(device=self.gpu, priority=-1)
                 try:
                     dec = nvc.CreateDecoder(
-                        gpuid=self.gpu, codec=codec, cudacontext=0, cudastream=0,
+                        gpuid=self.gpu, codec=codec, cudacontext=_current_cuda_ctx(), cudastream=int(stream.cuda_stream),
                         usedevicememory=True, outputColorType=nvc.OutputColorType.RGBP,
-                        latency=nvc.DisplayDecodeLatencyType.LOW)
+                        latency=(nvc.DisplayDecodeLatencyType.LOW if os.environ.get("NVDEC_LATENCY", "native").lower() == "low"
+                                 else nvc.DisplayDecodeLatencyType.NATIVE))
                 except Exception as e:
                     self._init_fails += 1
                     logger.error("[nvdec] khởi tạo decoder lỗi (%s %dx%d): %s",
@@ -241,9 +283,14 @@ def _make_cls():
                         last = fr          # chỉ giữ khung mới nhất của lượt này
                     if last is None:
                         continue
-                    t = torch.from_dlpack(last)
-                    own = t.clone()        # bề mặt của decoder được tái dùng -> chép sang bộ nhớ của mình
-                    torch.cuda.current_stream().synchronize()
+                    # Stream riêng mỗi camera: không xếp hàng sau việc của camera khác trên
+                    # stream mặc định (một stream chung làm các camera chờ nhau)
+                    if stream is None:
+                        stream = torch.cuda.Stream(device=self.gpu, priority=-1)
+                    with torch.cuda.stream(stream):
+                        t = torch.from_dlpack(last)
+                        own = t.clone()    # bề mặt của decoder được tái dùng -> chép sang bộ nhớ của mình
+                    stream.synchronize()
                     got = True
                     if self.stale:
                         self.stale = False

@@ -312,6 +312,8 @@ class MotionGate:
         self.threshold = threshold
         self._avg: Optional[np.ndarray] = None
         self._avg_gpu = None
+        self._pending = None
+        self._last_gpu_motion = True
 
     def update(self, region: Optional[np.ndarray]) -> bool:
         """Đưa vùng ảnh MỚI NHẤT vào, trả ``True`` nếu phát hiện có động."""
@@ -338,19 +340,43 @@ class MotionGate:
     def _update_gpu(self, region: "GpuFrame") -> bool:
         """Cùng thuật toán ở trên nhưng cả thu nhỏ + so sánh chạy trên GPU; chỉ một
         số vô hướng quay về CPU."""
+        import torch
+        with torch.cuda.stream(gpu_frame.side_stream(region.device)):
+            return self._update_gpu_inner(region)
+
+    def _update_gpu_inner(self, region: "GpuFrame") -> bool:
+        import torch
         small = gpu_frame.gray_small(region.gpu, self.DOWNSCALE_WIDTH)
         avg = self._avg_gpu
         if avg is None or avg.shape != small.shape or avg.device != small.device:
             self._avg_gpu = small.clone()
-            return True
-        motion = float((small - avg).abs().mean()) > self.threshold
+            self._pending = None
+            self._last_gpu_motion = True
+            return True  # chưa có nền để so -> coi như có động
+        score = (small - avg).abs().mean()
         avg.mul_(1.0 - self.EMA_ALPHA).add_(small, alpha=self.EMA_ALPHA)
-        return motion
+        if small.device.type != "cuda":
+            self._last_gpu_motion = float(score) > self.threshold
+            return self._last_gpu_motion
+        # Không chặn vòng sự kiện chờ GPU (hàng chục camera dùng chung một vòng, mỗi
+        # lần chờ sau lô TensorRT là vài ms): đọc kết quả của lần TRƯỚC khi nó đã xong,
+        # lệch 1 khung — đủ cho quyết định hạ/nâng nhịp AI.
+        pend = self._pending
+        if pend is not None and pend[1].query():
+            self._last_gpu_motion = float(pend[0]) > self.threshold
+            self._pending = None
+        if self._pending is None:
+            ev = torch.cuda.Event()
+            ev.record()
+            self._pending = (score, ev)
+        return self._last_gpu_motion
 
     def reset(self) -> None:
         """Bỏ nền cũ — gọi khi bắt đầu luồng mới hoặc ROI đổi hẳn vùng."""
         self._avg = None
         self._avg_gpu = None
+        self._pending = None
+        self._last_gpu_motion = True
 
 
 # ---------- pub/sub kết quả AI thô, cho overlay WebRTC/canvas sau này ----------
@@ -1016,7 +1042,9 @@ def _render_pair(frame, result: Optional[dict]):
     """Vẽ + mã hoá một cặp JPEG (lớp phủ, sạch) cho luồng xem. Chạy trong
     ``asyncio.to_thread`` nên phải là hàm đồng bộ, không đụng asyncio."""
     if isinstance(frame, GpuFrame):
-        return _render_pair_gpu(frame, result)
+        import torch
+        with torch.cuda.stream(gpu_frame.side_stream(frame.device)):
+            return _render_pair_gpu(frame, result)
     overlay_frame = draw_overlay(frame.copy(), result) if result is not None else frame
     overlay_jpeg = encode_stream_jpeg(overlay_frame)
     clean_jpeg = encode_stream_jpeg(frame)

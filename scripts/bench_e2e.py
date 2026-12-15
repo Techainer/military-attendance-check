@@ -102,7 +102,7 @@ async def cam_loop(i, reader, det, fe, gate, fps, stream_fps, t_end, st, record)
         if fe is not None:
             coros.append(timed("face", asyncio.to_thread(fe.recognize_faces_in_frame, frame, det.gpu)))
         await asyncio.gather(*coros)
-        if time.perf_counter() >= next_render:
+        if not NO_RENDER and time.perf_counter() >= next_render:
             next_render += 1.0 / stream_fps
             await timed("render", asyncio.to_thread(vp._render_pair, frame, result))
         if record:
@@ -113,6 +113,9 @@ async def cam_loop(i, reader, det, fe, gate, fps, stream_fps, t_end, st, record)
             await asyncio.sleep(d)
         else:
             nxt = time.perf_counter()
+
+
+NO_RENDER = False
 
 
 def cpu_seconds(proc):
@@ -135,8 +138,10 @@ async def main():
     ap.add_argument("--cams", type=int, default=8); ap.add_argument("--fps", type=int, default=10)
     ap.add_argument("--stream-fps", type=int, default=5)
     ap.add_argument("--secs", type=int, default=25); ap.add_argument("--video", required=True)
-    ap.add_argument("--no-face", action="store_true")
+    ap.add_argument("--no-face", action="store_true"); ap.add_argument("--no-render", action="store_true")
     a = ap.parse_args()
+    global NO_RENDER
+    NO_RENDER = a.no_render
     import psutil, concurrent.futures
     asyncio.get_running_loop().set_default_executor(concurrent.futures.ThreadPoolExecutor(128))
     from app import hw, nvdec
@@ -200,6 +205,8 @@ async def main():
             u = [s[g][1] for s in gs if len(s) > g]; m = max(s[g][2] for s in gs if len(s) > g)
             dc = [s[g][3] for s in gs if len(s) > g and len(s[g]) > 3]
             print(f"  gpu{g}: util avg {sum(u)/len(u):.0f}% mem {m}MiB nvdec util avg {sum(dc)/max(1,len(dc)):.0f}%")
+    if dets[0]._backend:
+        print("  hub:", YoloHub.get().stats()["gpus"])
     for r in readers:
         r.stop()
     os._exit(0)
