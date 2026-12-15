@@ -1793,6 +1793,44 @@ async def v1_camera_detections(camera_id: str):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@app.get("/api/v1/detections/stream")
+async def v1_detections_multi(cameras: str):
+    """Gộp kết quả AI của NHIỀU camera vào MỘT kết nối SSE (?cameras=a,b,c).
+
+    Trình duyệt giới hạn ~6 kết nối HTTP/1.1 mỗi origin; lưới nhiều camera mà
+    mỗi ô một SSE riêng sẽ nghẽn cả trang. Mỗi bản tin: {"camera_id", "payload"}.
+    """
+    ids = list(dict.fromkeys(c for c in cameras.split(",") if c))[:64]
+    for cid in ids:
+        _camera_or_404(cid)
+    queues = {cid: subscribe_results(cid) for cid in ids}
+
+    async def generator():
+        out: asyncio.Queue = asyncio.Queue()
+
+        async def pump(cid, q):
+            while True:
+                await out.put((cid, await q.get()))
+
+        tasks = [asyncio.create_task(pump(cid, q)) for cid, q in queues.items()]
+        try:
+            while True:
+                try:
+                    cid, payload = await asyncio.wait_for(out.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"data: {json.dumps({'camera_id': cid, 'payload': payload}, ensure_ascii=False)}\n\n"
+        finally:
+            for t in tasks:
+                t.cancel()
+            for cid, q in queues.items():
+                unsubscribe_results(cid, q)
+
+    return StreamingResponse(generator(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @app.get("/api/v1/cameras/{camera_id}/snapshot")
 async def v1_camera_snapshot(camera_id: str, overlay: int = 0, download: int = 0):
     """Ảnh tĩnh khung hình hiện tại: nền để vẽ vùng, và nút chụp nhanh."""

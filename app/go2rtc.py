@@ -121,6 +121,14 @@ def _put_stream(name: str, srcs: List[str]) -> Optional[str]:
         return str(e)
 
 
+_RTSP_PORT = os.environ.get("GO2RTC_RTSP_PORT", "18554")
+
+
+def _loopback(name: str) -> str:
+    """Nguồn = luồng đã đăng ký trong chính go2rtc (restream RTSP nội bộ, 127.0.0.1)."""
+    return f"rtsp://127.0.0.1:{_RTSP_PORT}/{name}"
+
+
 def _delete_stream(name: str) -> None:
     url = f"{GO2RTC_URL}/api/streams?{urllib.parse.urlencode({'src': name})}"
     req = urllib.request.Request(url, method="DELETE")
@@ -168,8 +176,11 @@ def sync_camera(camera: dict) -> List[str]:
     if not camera_id:
         return ["camera chưa có id"]
     main_src = (camera.get("source_uri") or "").strip()
-    sub_src = (camera.get("substream_uri") or "").strip() or main_src
+    sub_raw = (camera.get("substream_uri") or "").strip()
     names = _stream_names(camera_id)
+    # Chưa khai luồng phụ: "_sub" lấy lại luồng chính qua RTSP restream nội bộ của
+    # go2rtc → chỉ MỘT kết nối tới camera (Hikvision giới hạn số kết nối) dù có nhiều người xem.
+    sub_src = sub_raw or _loopback(names["main"])
     _registered.update(names.values())
     errors = []
 
@@ -182,7 +193,9 @@ def sync_camera(camera: dict) -> List[str]:
         # hỗ trợ "ffmpeg:<tên stream đã khai>#..."), không cần URI gốc lần hai.
         for h264_key, base_key in ((names["main_h264"], names["main"]),
                                     (names["sub_h264"], names["sub"])):
-            err = _put_stream(h264_key, [f"ffmpeg:{base_key}#video=h264#hardware"])
+            # Nguồn 1: chuyển tiếp nguyên bit (camera H.264 → KHÔNG chuyển mã, 0 CPU);
+            # nguồn 2: chỉ được dùng khi camera phát HEVC mà trình duyệt cần H.264.
+            err = _put_stream(h264_key, [_loopback(base_key), f"ffmpeg:{base_key}#video=h264#hardware"])
             if err:
                 errors.append(f"{h264_key}: {err}")
     else:

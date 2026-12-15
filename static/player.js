@@ -92,13 +92,51 @@ const _state = new Map(); // imgEl -> record
 
 function esc(s) { return String(s == null ? '' : s); }
 
+// ---- Một kết nối SSE dùng chung cho mọi ô camera ĐANG HIỆN (tránh giới hạn ~6 kết nối/origin của HTTP/1.1)
+const _det = { es: null, subs: new Map(), timer: null, key: '' };
+function detRefresh() {
+    clearTimeout(_det.timer);
+    _det.timer = setTimeout(() => {
+        const ids = [..._det.subs.keys()].sort();
+        const key = ids.join(',');
+        if (key === _det.key && _det.es) return;
+        if (_det.es) { try { _det.es.close(); } catch (e) {} _det.es = null; }
+        _det.key = key;
+        if (!ids.length) return;
+        const es = new EventSource(`/api/v1/detections/stream?cameras=${encodeURIComponent(key)}`);
+        es.onmessage = (msg) => {
+            try {
+                const m = JSON.parse(msg.data);
+                const set = _det.subs.get(m.camera_id);
+                if (set) set.forEach((cb) => cb(m.payload));
+            } catch (e) { /* bản tin hỏng, bỏ qua */ }
+        };
+        es.onerror = () => { /* EventSource tự nối lại */ };
+        _det.es = es;
+    }, 150);
+}
+function detSubscribe(cameraId, cb) {
+    if (!_det.subs.has(cameraId)) _det.subs.set(cameraId, new Set());
+    _det.subs.get(cameraId).add(cb);
+    detRefresh();
+}
+function detUnsubscribe(cameraId, cb) {
+    const set = _det.subs.get(cameraId);
+    if (!set) return;
+    set.delete(cb);
+    if (!set.size) _det.subs.delete(cameraId);
+    detRefresh();
+}
+
 function teardown(state) {
     if (!state) return;
-    if (state.es) { try { state.es.close(); } catch (e) {} }
+    setDetActive(state, false);
+    if (state.io) { try { state.io.disconnect(); } catch (e) {} }
     if (state.rafId) cancelAnimationFrame(state.rafId);
     if (state.rvfcHandle && state.video && state.video.video && state.video.video.cancelVideoFrameCallback) {
         try { state.video.video.cancelVideoFrameCallback(state.rvfcHandle); } catch (e) {}
     }
+    if (state.visCleanup) state.visCleanup();
     if (state.watchdog) clearTimeout(state.watchdog);
     if (state.statusTimer) clearInterval(state.statusTimer);
     if (state.video && state.video.parentNode) state.video.parentNode.removeChild(state.video);
@@ -337,22 +375,45 @@ function startRenderLoop(state) {
     render();
 }
 
-function startDetections(state) {
-    if (state.es) return;
-    const es = new EventSource(`/api/v1/cameras/${state.cameraId}/detections`);
-    es.onmessage = (msg) => {
-        try {
-            const payload = JSON.parse(msg.data);
+// Chỉ nhận kết quả AI khi ô đang hiện trên màn hình và tab đang mở
+function setDetActive(state, on) {
+    if (on && !state.detCb) {
+        state.detCb = (payload) => {
             state.resultBuffer.push(payload);
             if (state.resultBuffer.length > 12) state.resultBuffer.shift();
-        } catch (e) { /* bản tin hỏng, bỏ qua */ }
-    };
-    es.onerror = () => { /* EventSource tự nối lại */ };
-    state.es = es;
+        };
+        detSubscribe(state.cameraId, state.detCb);
+    } else if (!on && state.detCb) {
+        detUnsubscribe(state.cameraId, state.detCb);
+        state.detCb = null;
+    }
 }
+
+// Theo dõi ô có đang nhìn thấy không: ẩn (cuộn khỏi màn hình / đổi tab) thì
+// video-stream tự ngắt WS+PC (không tốn băng thông/CPU), hiện lại thì nối lại.
+function startVisibilityWatch(state) {
+    state.visible = true;
+    const update = () => {
+        const on = state.visible && !document.hidden;
+        state.active = on;
+        setDetActive(state, on);
+    };
+    state.io = new IntersectionObserver((entries) => {
+        state.visible = entries[entries.length - 1].isIntersecting;
+        update();
+    }, { threshold: 0.05 });
+    state.io.observe(state.video);
+    state.onVis = update;
+    document.addEventListener('visibilitychange', update);
+    state.visCleanup = () => document.removeEventListener('visibilitychange', update);
+    update();
+}
+
+function startDetections(state) { startVisibilityWatch(state); }
 
 function startStatusWatch(state) {
     state.statusTimer = setInterval(() => {
+        if (state.active === false) { setBadge(state, 'connecting'); return; }
         const sinceMs = Date.now() - (state.lastProgressAt || 0);
         if (sinceMs > 8000) setBadge(state, 'lost');
         else if (sinceMs > 2500) setBadge(state, 'stale');
@@ -361,14 +422,16 @@ function startStatusWatch(state) {
 
     // go2rtc không gọi được / camera không có nguồn hợp lệ: chưa từng thấy một
     // khung nào sau một khoảng hợp lý thì rơi về MJPEG, thay vì treo mãi.
-    state.watchdog = setTimeout(() => {
+    const watch = () => {
+        if (state.active === false) { state.watchdog = setTimeout(watch, 10000); return; }
         if (!state.lastProgressAt) {
             console.warn(`[player] go2rtc không lên hình cho ${state.cameraId}, rơi về MJPEG`);
             const { imgEl, cameraId, overlayEnabled } = state;
             detachPlayer(imgEl);
             attachMjpeg(imgEl, cameraId, overlayEnabled);
         }
-    }, 10000);
+    };
+    state.watchdog = setTimeout(watch, 10000);
 }
 
 async function fetchZonesMeta(cameraId) {
@@ -390,7 +453,11 @@ async function startGo2rtc(imgEl, cameraId, overlayEnabled, variant, cfg) {
     const video = document.createElement('video-stream');
     video.className = 'ai-player-stream';
     video.mode = 'webrtc,mse';
-    video.background = true;
+    // background=false: video-rtc.js tự ngắt kết nối khi tab ẩn / ô cuộn khỏi màn hình
+    // (visibilityCheck + IntersectionObserver) và nối lại khi hiện — tiết kiệm CPU/băng thông khi nhiều camera.
+    video.background = false;
+    video.visibilityCheck = true;
+    video.visibilityThreshold = 0.05;
     // LAN/offline: KHÔNG có STUN công cộng (mặc định của video-rtc.js trỏ tới
     // stun.cloudflare/google → treo chờ ICE khi không có Internet). Chỉ dùng
     // máy chủ ICE do server cấu hình (TURN khi xem từ xa); rỗng = chỉ host candidate.

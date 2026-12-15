@@ -82,7 +82,7 @@ check("luồng chính dùng đúng URI gốc",
 check("chưa khai luồng phụ riêng thì '_sub' là bí danh của luồng chính",
       any("name=cam_test_sub&" in p and "src=rtsp" in p for p in puts), str(puts))
 check("luồng H.264 tham chiếu TÊN luồng đã đăng ký, không gửi lại URI gốc (giấu mật khẩu)",
-      any("name=cam_test_h264&" in p and "ffmpeg" in p and "rtsp" not in p for p in puts), str(puts))
+      any("name=cam_test_h264&" in p and "ffmpeg" in p and "u%3Ap%40" not in p for p in puts), str(puts))
 
 
 print("\n[2] Có luồng phụ riêng thì không dùng luồng chính làm bí danh")
