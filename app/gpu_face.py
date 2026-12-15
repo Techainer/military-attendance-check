@@ -19,6 +19,8 @@ from app import gpu_frame
 from app.gpu_frame import GpuFrame
 
 logger = logging.getLogger("horus.gpuface")
+# Lần chạy đầu của TensorRT EP có thể dựng engine theo cỡ lô mới (vài chục giây)
+REC_TIMEOUT_S = float(os.environ.get("FACE_REC_TIMEOUT_S", "120"))
 
 
 def enabled() -> bool:
@@ -225,6 +227,6 @@ def faces(app, g: GpuFrame, gpu: Optional[int], batch_wait_s: float = 0.004, use
         f = Face(bbox=bboxes[i, :4], kps=kpss[i], det_score=bboxes[i, 4])
         f._aligned = bgr[i]
         if futs is not None:
-            f.embedding = futs[i].result(10)
+            f.embedding = futs[i].result(REC_TIMEOUT_S)
         out.append(f)
     return out

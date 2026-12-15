@@ -36,7 +36,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN if [ "$TORCH_VARIANT" != "cpu" ]; then \
       /opt/venv/bin/python -m pip uninstall -y onnxruntime \
       && uv pip install --python /opt/venv/bin/python "onnxruntime-gpu>=1.20,<1.24" \
-      && uv pip install --python /opt/venv/bin/python "tensorrt-cu12>=10.9,<10.14" "onnx>=1.16" onnxslim; \
+      && uv pip install --python /opt/venv/bin/python "tensorrt-cu12>=10.9,<10.14" "onnx>=1.16" onnxslim \
+      && uv pip install --python /opt/venv/bin/python "PyNvVideoCodec==3.0.0"; \
     fi
 
 # Tải sẵn model vào image để máy đích chạy được không cần internet
@@ -70,6 +71,11 @@ COPY --from=build /root/.insightface /root/.insightface
 # app/hw.py gọi onnxruntime.preload_dlls() trước; biến LD_LIBRARY_PATH dưới đây là
 # lưới an toàn thứ hai cho bản onnxruntime-gpu cũ không có preload_dlls(). Bản CPU
 # không có các thư mục nvidia/* này — linker bỏ qua phần không tồn tại, không lỗi.
+# video: NVIDIA Container Toolkit chỉ gắn libnvcuvid (giải mã NVDEC) và libnvidia-encode
+# vào container khi có khả năng này (PyNvVideoCodec nạp cả hai). Máy chủ phải có gói
+# libnvidia-decode-<bản driver> + libnvidia-encode-<bản driver> (driver "headless/server"
+# không kèm sẵn); thiếu thì app tự giải mã bằng CPU như cũ (xem app/nvdec.py).
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     LD_LIBRARY_PATH=/opt/venv/lib/python3.10/site-packages/nvidia/cudnn/lib:/opt/venv/lib/python3.10/site-packages/nvidia/cublas/lib:/opt/venv/lib/python3.10/site-packages/nvidia/cuda_runtime/lib:/opt/venv/lib/python3.10/site-packages/tensorrt_libs

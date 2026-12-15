@@ -18,4 +18,6 @@ services:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [gpu]
+              # video: NVDEC (giải mã H.264/HEVC trên GPU, xem app/nvdec.py). Máy chủ cần
+              # gói libnvidia-decode-* và libnvidia-encode-* cùng bản với driver.
+              capabilities: [gpu, video]
