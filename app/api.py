@@ -385,6 +385,7 @@ async def startup_event():
     # chưa kịp sẵn sàng (compose thường chạy song song hai container).
     if go2rtc.GO2RTC_ENABLED:
         asyncio.create_task(asyncio.to_thread(go2rtc.sync_all, _load_cameras()))
+        asyncio.create_task(go2rtc.resync_loop(_load_cameras))
         print("[Startup] Đã gửi cấu hình luồng tới go2rtc")
 
     if os.environ.get("CAMERA_AUTOSTART", "1") == "1":

@@ -211,6 +211,30 @@ def sync_all(cameras: List[dict]) -> None:
             print(f"[go2rtc] Đăng ký luồng camera '{camera.get('id')}' có lỗi: {errors}")
 
 
+def _streams_missing(cameras: List[dict]) -> bool:
+    """True nếu go2rtc đang thiếu luồng chính của một camera có khai nguồn
+    (go2rtc vừa khởi động lại / crash → mất hết stream đã PUT)."""
+    try:
+        with urllib.request.urlopen(f"{GO2RTC_URL}/api/streams", timeout=_HTTP_TIMEOUT_S) as resp:
+            have = json.loads(resp.read() or b"{}")
+    except Exception:
+        return False  # go2rtc chưa lên: để vòng sau
+    return any((c.get("source_uri") or "").strip() and c.get("id") not in have for c in cameras)
+
+
+async def resync_loop(load_cameras, interval_s: float = 15.0) -> None:
+    """Tự đẩy lại luồng khi go2rtc khởi động lại giữa chừng (không cần khởi động lại app)."""
+    while True:
+        await asyncio.sleep(interval_s)
+        try:
+            cameras = load_cameras()
+            if await asyncio.to_thread(_streams_missing, cameras):
+                print("[go2rtc] go2rtc thiếu luồng (đã khởi động lại?) — đồng bộ lại")
+                await asyncio.to_thread(sync_all, cameras)
+        except Exception as e:
+            print(f"[go2rtc] resync lỗi: {e}")
+
+
 # ---------------------------------------------------------------- reverse proxy
 # Trình duyệt chỉ ra ngoài được qua tunnel tới cổng FastAPI (xem đầu nhiệm vụ),
 # không gọi thẳng được cổng go2rtc — nên mọi request của player.js phải đi qua
