@@ -391,13 +391,17 @@ async function startGo2rtc(imgEl, cameraId, overlayEnabled, variant, cfg) {
     video.className = 'ai-player-stream';
     video.mode = 'webrtc,mse';
     video.background = true;
-    if (cfg.ice_servers && cfg.ice_servers.length) {
-        video.pcConfig = {
-            bundlePolicy: 'max-bundle',
-            iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }, ...cfg.ice_servers],
-            sdpSemantics: 'unified-plan',
-        };
-    }
+    // LAN/offline: KHÔNG có STUN công cộng (mặc định của video-rtc.js trỏ tới
+    // stun.cloudflare/google → treo chờ ICE khi không có Internet). Chỉ dùng
+    // máy chủ ICE do server cấu hình (TURN khi xem từ xa); rỗng = chỉ host candidate.
+    video.pcConfig = {
+        bundlePolicy: 'max-bundle',
+        iceServers: (cfg.ice_servers && cfg.ice_servers.length) ? cfg.ice_servers : [],
+        sdpSemantics: 'unified-plan',
+    };
+    // Nối lại nhanh khi rớt (mặc định 15s): WebRTC và MSE được đàm phán song
+    // song trên cùng một WS nên MSE tự thế chỗ ngay khi WebRTC không lên.
+    video.RECONNECT_TIMEOUT = 3000;
 
     const canvas = document.createElement('canvas');
     canvas.className = 'ai-overlay-canvas';

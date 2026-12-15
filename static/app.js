@@ -4366,3 +4366,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('app-layout').style.display = 'none';
 });
+
+// ---------- cảnh báo mất kết nối máy chủ / camera (chạy cục bộ, không cần Internet) ----------
+(function startHealthWatch() {
+    const bar = document.createElement('div');
+    bar.id = 'health-banner';
+    bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'display:none;position:fixed;top:0;left:0;right:0;z-index:99999;padding:8px 16px;'
+        + 'text-align:center;font-weight:600;color:#fff;background:#c0392b;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+    document.body.appendChild(bar);
+    let failures = 0;
+    const show = (text, color) => { bar.textContent = text; bar.style.background = color; bar.style.display = 'block'; };
+    async function tick() {
+        try {
+            const ctl = new AbortController();
+            const t = setTimeout(() => ctl.abort(), 4000);
+            const res = await fetch('/api/v1/system/health', { cache: 'no-store', signal: ctl.signal });
+            clearTimeout(t);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const h = await res.json();
+            failures = 0;
+            const down = Object.entries(h.cameras || {}).filter(([, m]) => m && m.stale).map(([id]) => id);
+            if (h.cameras_total > 0 && (h.cameras_running < h.cameras_total || down.length)) {
+                const n = Math.max(h.cameras_total - h.cameras_running, down.length);
+                show(`Cảnh báo: ${n}/${h.cameras_total} camera mất tín hiệu${down.length ? ' (' + down.join(', ') + ')' : ''}`, '#d68910');
+            } else {
+                bar.style.display = 'none';
+            }
+        } catch (e) {
+            if (++failures >= 2) show('MẤT KẾT NỐI MÁY CHỦ HORUS — đang thử nối lại… (kiểm tra máy chủ / mạng LAN)', '#c0392b');
+        }
+    }
+    setInterval(tick, 5000);
+    tick();
+})();

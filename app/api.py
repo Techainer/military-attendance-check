@@ -103,10 +103,13 @@ def _public_path(path: str) -> bool:
 def _client_ip(request: Request) -> str:
     """IP người gọi cho rate-limit đăng nhập. Sau Cloudflare tunnel thì
     ``request.client.host`` là IP của tunnel, không phải người dùng thật."""
+    peer = request.client.host if request.client else "unknown"
+    # Chỉ tin X-Forwarded-For khi kết nối đến từ proxy cùng máy (nginx/frpc):
+    # truy cập thẳng :8199 từ LAN không được tự khai IP để né giới hạn đăng nhập.
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
+    if forwarded and peer in ("127.0.0.1", "::1"):
         return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    return peer
 
 
 @app.middleware("http")
