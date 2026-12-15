@@ -34,6 +34,8 @@ from app.overlay import draw_label, measure_label
 from app.monitor import AttendanceMonitor
 from app.face_engine import FaceEngine
 from app.attendance import AttendanceManager, person_label
+from app import gpu_frame, gpu_jpeg
+from app.gpu_frame import GpuFrame, LazyOverlayFrame, to_numpy
 from app.events import CAMERA_ID, EventStore, TYPE_ABSENT, TYPE_INTRUSION, normalize_box
 from app.safety import RULE_ATTENDANCE, RULE_CROSSING, RULE_RESTRICTED, IntrusionDetector, ZoneStore
 
@@ -124,11 +126,26 @@ STREAM_JPEG_QUALITY = int(os.environ.get("STREAM_JPEG_QUALITY", "65"))
 
 def encode_stream_jpeg(frame) -> bytes:
     """JPEG nhẹ cho luồng xem trực tiếp. Khung vốn đã nhỏ thì không phóng to."""
+    if isinstance(frame, GpuFrame):
+        small = _gpu_small(frame)
+        if gpu_jpeg.enabled():
+            out = gpu_jpeg.encode(small.gpu, STREAM_JPEG_QUALITY)
+            if out is not None:
+                return out
+        frame = small.cpu()
     h, w = frame.shape[:2]
     if STREAM_MAX_WIDTH > 0 and w > STREAM_MAX_WIDTH:
         frame = cv2.resize(frame, (STREAM_MAX_WIDTH, round(h * STREAM_MAX_WIDTH / w)),
                            interpolation=cv2.INTER_AREA)
     return cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])[1].tobytes()
+
+
+def _gpu_small(frame: GpuFrame) -> GpuFrame:
+    """Thu nhỏ trên GPU về ``STREAM_MAX_WIDTH`` (như encode_stream_jpeg bản cv2)."""
+    h, w = frame.shape[:2]
+    if STREAM_MAX_WIDTH > 0 and w > STREAM_MAX_WIDTH:
+        return frame.resize(STREAM_MAX_WIDTH, round(h * STREAM_MAX_WIDTH / w), mode="area")
+    return frame
 
 
 def publish_frame(camera_id: str, overlay_jpeg: Optional[bytes], clean_jpeg: Optional[bytes],
@@ -197,6 +214,11 @@ def _encode_on_demand(camera_id: str, overlay: bool) -> Optional[bytes]:
     result = st.get("result")
     if overlay and result is not None:
         frame = draw_overlay(raw.copy(), result)
+    elif isinstance(raw, GpuFrame) and gpu_jpeg.enabled():
+        out = gpu_jpeg.encode(raw.gpu, 85)
+        if out is not None:
+            return out
+    frame = to_numpy(frame)
     return cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
@@ -289,11 +311,15 @@ class MotionGate:
     def __init__(self, threshold: float = 12.0):
         self.threshold = threshold
         self._avg: Optional[np.ndarray] = None
+        self._avg_gpu = None
 
     def update(self, region: Optional[np.ndarray]) -> bool:
         """Đưa vùng ảnh MỚI NHẤT vào, trả ``True`` nếu phát hiện có động."""
         if region is None or region.size == 0:
             return True  # Vùng rỗng (ROI tính sai) -> an toàn là coi như có động
+
+        if isinstance(region, GpuFrame):
+            return self._update_gpu(region)
 
         gray = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY) if region.ndim == 3 else region
         h, w = gray.shape[:2]
@@ -309,9 +335,22 @@ class MotionGate:
         cv2.accumulateWeighted(small, self._avg, self.EMA_ALPHA)
         return motion
 
+    def _update_gpu(self, region: "GpuFrame") -> bool:
+        """Cùng thuật toán ở trên nhưng cả thu nhỏ + so sánh chạy trên GPU; chỉ một
+        số vô hướng quay về CPU."""
+        small = gpu_frame.gray_small(region.gpu, self.DOWNSCALE_WIDTH)
+        avg = self._avg_gpu
+        if avg is None or avg.shape != small.shape or avg.device != small.device:
+            self._avg_gpu = small.clone()
+            return True
+        motion = float((small - avg).abs().mean()) > self.threshold
+        avg.mul_(1.0 - self.EMA_ALPHA).add_(small, alpha=self.EMA_ALPHA)
+        return motion
+
     def reset(self) -> None:
         """Bỏ nền cũ — gọi khi bắt đầu luồng mới hoặc ROI đổi hẳn vùng."""
         self._avg = None
+        self._avg_gpu = None
 
 
 # ---------- pub/sub kết quả AI thô, cho overlay WebRTC/canvas sau này ----------
@@ -563,6 +602,7 @@ class FrameSource:
         self.reconnects = 0
         self.stale = False
         self.capture_rate = RateCounter()
+        self.decoder_name = "cpu"  # "nvdec" ở reader GPU (app/nvdec.py)
 
     def _publish(self, frame) -> None:
         now_mono = time.monotonic()
@@ -975,10 +1015,45 @@ def draw_overlay(frame, result: Optional[dict]):
 def _render_pair(frame, result: Optional[dict]):
     """Vẽ + mã hoá một cặp JPEG (lớp phủ, sạch) cho luồng xem. Chạy trong
     ``asyncio.to_thread`` nên phải là hàm đồng bộ, không đụng asyncio."""
+    if isinstance(frame, GpuFrame):
+        return _render_pair_gpu(frame, result)
     overlay_frame = draw_overlay(frame.copy(), result) if result is not None else frame
     overlay_jpeg = encode_stream_jpeg(overlay_frame)
     clean_jpeg = encode_stream_jpeg(frame)
     return overlay_jpeg, clean_jpeg
+
+
+def _scale_result(result: dict, s: float) -> dict:
+    """Bản ``result`` với toạ độ pixel nhân ``s`` (vùng/zone là toạ độ chuẩn hoá nên giữ)."""
+    def sc(b):
+        return tuple(int(round(v * s)) for v in b)
+    out = dict(result)
+    out["tracks"] = [dict(t, box=sc(t["box"])) for t in result.get("tracks", [])]
+    out["matched_face_boxes"] = [sc(b) for b in result.get("matched_face_boxes", [])]
+    return out
+
+
+def _render_pair_gpu(frame: GpuFrame, result: Optional[dict]):
+    """Khung GPU: thu nhỏ trên GPU, ảnh sạch mã hoá nvJPEG; lớp phủ vẽ trên bản NHỎ
+    (960px) thay vì chép + vẽ cả khung gốc rồi mới thu nhỏ — CPU chỉ tải/vẽ ~1.5 MB."""
+    small = _gpu_small(frame)
+    clean_jpeg = encode_stream_jpeg(small)
+    if result is None:
+        return clean_jpeg, clean_jpeg
+    s = small.shape[1] / max(1, frame.shape[1])
+    img = draw_overlay(small.copy(), _scale_result(result, s) if s != 1.0 else result)
+    return _encode_np_jpeg(img, frame.device), clean_jpeg
+
+
+def _encode_np_jpeg(img: np.ndarray, device=None) -> bytes:
+    """Ảnh BGR đã vẽ -> JPEG luồng (nvJPEG nếu có: tải 1.5 MB lên GPU, rẻ hơn cv2.imencode)."""
+    if gpu_jpeg.enabled():
+        import torch
+        t = torch.from_numpy(np.ascontiguousarray(img[:, :, ::-1])).permute(2, 0, 1).to(device or 'cuda')
+        out = gpu_jpeg.encode(t, STREAM_JPEG_QUALITY)
+        if out is not None:
+            return out
+    return cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])[1].tobytes()
 
 
 class VideoProcessor:
@@ -1094,6 +1169,7 @@ class VideoProcessor:
             "frame_age_ms": frame_age_ms,
             "stale": bool(reader.stale) if reader else False,
             "reconnects": reader.reconnects if reader else 0,
+            "decoder": reader.decoder_name if reader else None,
             # Motion gating (AI_MOTION_GATING): có đang động trong ROI không, và
             # nhịp AI hiện tại đang chạy đầy ("active") hay rảnh ("idle").
             "motion": bool(self._last_motion),
@@ -1555,7 +1631,7 @@ class VideoProcessor:
         h_img, w_img = frame.shape[:2]
         x1, y1, x2, y2 = [int(v) for v in bbox]
         pad = int(max(x2 - x1, y2 - y1) * 0.4)
-        crop = frame[max(0, y1 - pad):min(h_img, y2 + pad), max(0, x1 - pad):min(w_img, x2 + pad)]
+        crop = to_numpy(frame[max(0, y1 - pad):min(h_img, y2 + pad), max(0, x1 - pad):min(w_img, x2 + pad)])
         if crop.size == 0:
             return None
         if crop.shape[0] < 112:
@@ -1907,7 +1983,7 @@ class VideoProcessor:
                     rx1, ry1, rx2, ry2 = roi_box
                     # .copy(): slice theo cột không liên tục trong bộ nhớ, một số bước
                     # xử lý ảnh của ultralytics cần mảng liên tục để chạy đúng/nhanh.
-                    detect_frame = frame[ry1:ry2, rx1:rx2].copy()
+                    detect_frame = gpu_frame.crop_frame(frame, rx1, ry1, rx2, ry2)
                     detect_offset = (rx1, ry1)
                 else:
                     detect_frame = frame
@@ -2106,7 +2182,11 @@ class VideoProcessor:
 
                 # Khung bằng chứng: vẽ MỘT LẦN ở đây (không phải 4 lần như trước)
                 # cho sự kiện vi phạm + bằng chứng điểm danh.
-                display_frame = draw_overlay(frame.copy(), result)
+                # Khung GPU: KHÔNG tải về + vẽ mỗi khung AI; chỉ dựng khi một sự kiện/bằng
+                # chứng thật sự cần ảnh (LazyOverlayFrame.get()).
+                display_frame = (LazyOverlayFrame(frame, result, draw_overlay)
+                                 if isinstance(frame, GpuFrame)
+                                 else draw_overlay(frame.copy(), result))
 
                 # Vi phạm an toàn được chốt sau khi đã có khung bằng chứng, để
                 # ảnh nhìn thấy đúng đối tượng bị phát hiện.
@@ -2310,12 +2390,30 @@ class VideoProcessor:
         self.latest_result = None
         self._bg_tasks = set()
 
-        reader: FrameSource = RTSPStreamReader(video_path) if is_rtsp else FileStreamReader(video_path)
+        reader: Optional[FrameSource] = None
         if is_rtsp:
-            print(f"[Camera] Kết nối luồng mạng: {mask_credentials(video_path)}")
+            # Giải mã bằng NVDEC (khung ra thẳng tensor CUDA) nếu dùng được; hỏng/không
+            # có thì rơi về cv2 trên CPU như cũ (xem app/nvdec.py, VIDEO_DECODER).
+            try:
+                from app import nvdec
+                reader = nvdec.make_reader(video_path, self.detector.gpu)
+                if reader is not None:
+                    print(f"[Camera] {self.camera_id}: giải mã NVDEC trên GPU{reader.gpu}")
+                    reader.start()
+                    if reader.fallback_to_cpu:
+                        print(f"[Camera] {self.camera_id}: NVDEC lỗi ({reader.error}) -> giải mã CPU")
+                        reader.stop()
+                        reader = None
+            except Exception as e:
+                print(f"[Camera] {self.camera_id}: không bật được NVDEC ({e}) -> giải mã CPU")
+                reader = None
+        if reader is None:
+            reader = RTSPStreamReader(video_path) if is_rtsp else FileStreamReader(video_path)
+            reader.start()
+        if is_rtsp:
+            print(f"[Camera] Kết nối luồng mạng: {mask_credentials(video_path)} (decoder={reader.decoder_name})")
         else:
             print(f"Opening video file: {video_path}")
-        reader.start()
         self.reader = reader
 
         if not reader.started:

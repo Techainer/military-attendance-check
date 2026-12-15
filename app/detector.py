@@ -13,6 +13,7 @@ import yaml
 from ultralytics import YOLO
 
 from app import hw
+from app.gpu_frame import GpuFrame, to_numpy
 
 # Ngưỡng NMS (Non-Max Suppression) của chính YOLO: hai box cùng che một người
 # (model đôi khi tách một người thành 2 box sát nhau, đặc biệt lúc nửa người bị
@@ -343,7 +344,8 @@ class PersonDetector:
         from ultralytics.engine.results import Boxes
         h, w = frame.shape[:2]
         boxes = Boxes(dets if len(dets) else np.zeros((0, 6), dtype=np.float32), (h, w))
-        tracks = self._tracker.update(boxes, frame)
+        # BoT-SORT (GMC/ReID) cần ảnh thật; ByteTrack chỉ cần kích thước nên khỏi tải khung GPU về CPU
+        tracks = self._tracker.update(boxes, to_numpy(frame) if YOLO_TRACKER == "botsort" else frame)
         out = []
         for t in tracks:
             x1, y1, x2, y2, tid, conf = t[:6]
@@ -379,6 +381,7 @@ class PersonDetector:
         if self._backend is not None:
             dets = self._backend.submit(frame).result()
             return self._finish(self._track_detections(dets, frame), frame, offset)
+        frame = to_numpy(frame)  # model.track của ultralytics cần ndarray
         results = self.model.track(
             frame,
             classes=[self.person_class_id],

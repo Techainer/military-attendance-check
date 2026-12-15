@@ -21,6 +21,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from app import hw
+from app.gpu_frame import GpuFrame
 from app.gpu_sched import GpuAssigner, MicroBatcher
 
 logger = logging.getLogger("horus.yolo")
@@ -147,8 +148,14 @@ class YoloBackend:
                 h, w = f.shape[:2]
                 meta = letterbox_params(h, w, S)
                 _r, nh, nw, top, left = meta
-                t = torch.from_numpy(np.ascontiguousarray(f)).to(self.device, non_blocking=True)
-                t = t.permute(2, 0, 1).flip(0).unsqueeze(0).to(dtype).div_(255.0)  # BGR->RGB
+                if isinstance(f, GpuFrame):
+                    # Khung đã ở trên GPU (NVDEC): RGB CHW sẵn, không qua CPU
+                    g = f.gpu.to(self.device, non_blocking=True)
+                    g.record_stream(self.stream)
+                    t = g.unsqueeze(0).to(dtype).div_(255.0)
+                else:
+                    t = torch.from_numpy(np.ascontiguousarray(f)).to(self.device, non_blocking=True)
+                    t = t.permute(2, 0, 1).flip(0).unsqueeze(0).to(dtype).div_(255.0)  # BGR->RGB
                 if (nh, nw) != (h, w):
                     t = F.interpolate(t, size=(nh, nw), mode="bilinear", align_corners=False)
                 batch[i, :, top:top + nh, left:left + nw] = t[0]

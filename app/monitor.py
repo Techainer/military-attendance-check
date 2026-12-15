@@ -9,6 +9,7 @@ import json
 import os
 
 from app import clock
+from app.gpu_frame import to_numpy
 
 
 class AttendanceMonitor:
@@ -130,7 +131,7 @@ class AttendanceMonitor:
         filepath = self.alerts_dir / filename
 
         # Save the frame
-        cv2.imwrite(str(filepath), frame)
+        cv2.imwrite(str(filepath), to_numpy(frame))
 
         message = f"Attendance dropped to {count} (baseline: {self.baseline_count})"
         print(f"ALERT: {message}")

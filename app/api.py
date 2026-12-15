@@ -2296,7 +2296,7 @@ async def v1_system_health():
 
     empty_metrics = {
         "capture_fps": 0.0, "ai_fps": 0.0, "infer_ms_p50": 0.0, "infer_ms_p95": 0.0,
-        "publish_fps": 0.0, "frame_age_ms": None, "stale": False, "reconnects": 0,
+        "publish_fps": 0.0, "frame_age_ms": None, "stale": False, "reconnects": 0, "decoder": None,
     }
     cam_metrics = {}
     for camera in cameras:

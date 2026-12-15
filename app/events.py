@@ -17,6 +17,7 @@ import subprocess
 import cv2
 
 from app import clock
+from app.gpu_frame import to_numpy
 from app.storage import read_json_list, write_json_list
 
 # Bản POC chạy một luồng camera. Hợp đồng API vẫn luôn mang camera_id để khi lên
@@ -99,6 +100,7 @@ class EventStore:
         if frame is None:
             return None
         try:
+            frame = to_numpy(frame)
             cv2.imwrite(str(self.snapshot_dir / f"{event_id}.jpg"), frame,
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
         except Exception as e:
