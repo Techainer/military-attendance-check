@@ -212,8 +212,21 @@ class YoloHub:
         self.backends: Dict[int, YoloBackend] = {}
         self._lock = threading.Lock()
         self._model_path = os.environ.get("YOLO_MODEL", "").strip() or s.yolo_model
+        import atexit
+        atexit.register(self.shutdown)
         print(f"[YoloHub] GPU {list(s.gpus)} | batch<= {s.yolo_max_batch} | trt={s.yolo_trt} | "
               f"imgsz={s.yolo_imgsz}")
+
+    def shutdown(self) -> None:
+        """Dừng worker và nhả model TRƯỚC khi interpreter thoát (tránh segfault lúc
+        thoát khi luồng daemon còn chạy CUDA/TensorRT)."""
+        for be in list(self.backends.values()):
+            try:
+                be.batcher.stop()
+                be.runner = None
+            except Exception:
+                pass
+        self.backends = {}
 
     @classmethod
     def get(cls) -> "YoloHub":

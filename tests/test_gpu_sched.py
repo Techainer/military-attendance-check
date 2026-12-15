@@ -297,3 +297,88 @@ def test_face_rec_batches_across_calls():
         res = list(ex.map(lambda _: fe._faces(frame, None), range(4)))
     assert all(len(r) == 1 and r[0].embedding.shape == (512,) for r in res)
     assert max(seen) >= 2          # embedding của nhiều camera gộp cùng lượt
+
+
+# ------------------------------------------------------------------ TensorRT mặt không chặn pipeline
+
+def test_trt_profile_options_fixed_det_and_dynamic_rec():
+    d = hw.trt_profile_options("input.1", "det", 960)
+    assert d["trt_profile_min_shapes"] == d["trt_profile_max_shapes"] == "input.1:1x3x960x960"
+    r = hw.trt_profile_options("input.1", "rec")
+    assert r["trt_profile_min_shapes"] == "input.1:1x3x112x112"
+    assert r["trt_profile_max_shapes"] == f"input.1:{hw.FACE_REC_MAX_BATCH}x3x112x112"
+    assert hw.FACE_REC_MAX_BATCH >= hw.FACE_REC_OPT_BATCH >= 1
+
+
+def test_warm_shapes_cover_extremes():
+    from app import face_trt
+    rec = face_trt.warm_shapes("rec", 960, 8, 32)
+    assert (1, 3, 112, 112) in rec and (32, 3, 112, 112) in rec
+    assert face_trt.warm_shapes("det", 640, 8, 32) == [(1, 3, 640, 640)]
+
+
+class _Sess:
+    def __init__(self, tag, providers, fail=False, delay=0.0):
+        self.tag, self.providers, self.fail, self.delay, self.shapes = tag, providers, fail, delay, []
+
+    def get_providers(self):
+        return self.providers
+
+    def run(self, _o, feed):
+        time.sleep(self.delay)
+        if self.fail:
+            raise RuntimeError("boom")
+        self.shapes.append(next(iter(feed.values())).shape)
+        return [self.tag]
+
+
+def test_switch_stays_on_cuda_while_trt_warms_then_switches():
+    from app import face_trt
+    cuda = _Sess("cuda", ["CUDAExecutionProvider"])
+    sw = face_trt.SwitchSession(cuda)
+    trt = _Sess("trt", ["TensorrtExecutionProvider", "CUDAExecutionProvider"], delay=0.05)
+    gate = threading.Event()
+
+    def make():
+        gate.wait(2)
+        return trt
+
+    t = face_trt.start_warm(sw, make, "in", [(1, 3, 112, 112), (32, 3, 112, 112)], "t", log=lambda m: None)
+    assert sw.run(None, {"in": np.zeros(1)}) == ["cuda"]      # đang dựng: vẫn CUDA, không chặn
+    gate.set(); t.join(5)
+    assert sw.backend == "tensorrt-fp16" and sw.run(None, {"in": np.zeros(1)}) == ["trt"]
+    assert trt.shapes[:2] == [(1, 3, 112, 112), (32, 3, 112, 112)]  # đã chạy thử các biên
+
+
+@pytest.mark.parametrize("bad", ["build", "run", "noprovider"])
+def test_switch_keeps_cuda_when_trt_fails(bad):
+    from app import face_trt
+    sw = face_trt.SwitchSession(_Sess("cuda", ["CUDAExecutionProvider"]))
+    logs = []
+
+    def make():
+        if bad == "build":
+            raise RuntimeError("no libnvinfer")
+        if bad == "noprovider":
+            return _Sess("x", ["CUDAExecutionProvider"])
+        return _Sess("x", ["TensorrtExecutionProvider"], fail=True)
+
+    assert face_trt.warm_switch(sw, make, "in", [(1, 3, 112, 112)], "t", log=logs.append) is False
+    assert sw.backend == "cuda" and sw.run(None, {"in": np.zeros(1)}) == ["cuda"]
+    assert logs and "giữ CUDA" in logs[0]
+
+
+def test_result_or_direct_falls_back_on_timeout_and_error():
+    from app import face_trt
+    never = Future()
+    assert face_trt.result_or_direct(never, lambda: "direct", timeout_s=0.05) == "direct"
+    err = Future(); err.set_exception(RuntimeError("x"))
+    assert face_trt.result_or_direct(err, lambda: "direct") == "direct"
+    ok = Future(); ok.set_result("batched")
+    assert face_trt.result_or_direct(ok, lambda: "direct") == "batched"
+
+
+def test_batcher_stop_joins_worker():
+    b = MicroBatcher(lambda x: x, max_batch=2, max_wait_s=0.0)
+    b.stop()
+    assert not b._thread.is_alive()

@@ -189,6 +189,11 @@ class MicroBatcher:
 
     def stop(self) -> None:
         self._stop.set()
+        # đợi worker thoát để không còn việc GPU đang chạy khi tiến trình dọn (tránh
+        # crash lúc thoát do ORT/CUDA bị huỷ dưới chân luồng daemon)
+        for t in (self._thread, self._thread2):
+            if t is not None and t is not threading.current_thread():
+                t.join(3.0)
         # xả hàng đợi còn lại để không ai chờ mãi
         while True:
             try:

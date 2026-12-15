@@ -205,6 +205,13 @@ def _main(argv=None) -> int:
         for g in s.gpus:
             e = ensure_engine(a.model, a.cache, g, imgsz, batch)
             print(f"[warm] gpu{g}: {e}")
+        if s.face_trt:
+            import tempfile
+            from app.face_engine import FaceEngine
+            fe = FaceEngine(data_dir=tempfile.mkdtemp())
+            print("[warm] InsightFace:", fe.wait_trt_ready())
+            fe.close()
+        sys.stdout.flush()
         return 0
     engine, onnx_path, _lock = cache_paths(a.cache, a.model, a.gpu, a.imgsz, a.batch)
     build_engine(a.model, engine, onnx_path, a.imgsz, a.batch, a.gpu)

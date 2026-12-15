@@ -411,18 +411,38 @@ def apply_torch_threads() -> None:
         pass
 
 
-def face_providers_for(gpu: int = 0, trt: Optional[bool] = None) -> list:
+FACE_REC_MAX_BATCH = 32   # batch tối đa của model nhận diện (gộp chéo camera)
+FACE_REC_OPT_BATCH = 8
+
+
+def trt_profile_options(input_name: str, kind: str, det_size: int = 960) -> dict:
+    """Tuỳ chọn profile hình dạng cho TensorRT EP. KHÔNG khai thì ORT dựng lại engine
+    mỗi khi gặp hình dạng chưa thấy (batch nhận diện đổi liên tục -> khựng hàng chục
+    giây). ``kind``: "det" (cố định 1x3xDxD) hoặc "rec" (batch 1..32, 3x112x112)."""
+    if kind == "det":
+        shp = f"{input_name}:1x3x{det_size}x{det_size}"
+        return {"trt_profile_min_shapes": shp, "trt_profile_opt_shapes": shp,
+                "trt_profile_max_shapes": shp}
+    return {
+        "trt_profile_min_shapes": f"{input_name}:1x3x112x112",
+        "trt_profile_opt_shapes": f"{input_name}:{FACE_REC_OPT_BATCH}x3x112x112",
+        "trt_profile_max_shapes": f"{input_name}:{FACE_REC_MAX_BATCH}x3x112x112",
+    }
+
+
+def face_providers_for(gpu: int = 0, trt: Optional[bool] = None, profile: Optional[dict] = None) -> list:
     """Danh sách provider onnxruntime cho InsightFace trên GPU ``gpu``.
 
-    TensorRT EP (FP16, cache engine trong TRT_CACHE_DIR/ort-<tên GPU>) đứng đầu nếu
-    bật, rồi CUDA, rồi CPU: TensorRT không nạp được (thiếu libnvinfer, dựng lỗi)
-    thì onnxruntime tự rơi xuống provider kế tiếp. Hình dạng vào của InsightFace
-    cố định (det: 1x3xDxD, rec: Nx3x112x112) nên engine dựng một lần rồi dùng lại.
+    TensorRT EP (FP16, cache engine trong TRT_CACHE_DIR/ort-<tên GPU>, kèm ``profile``
+    từ ``trt_profile_options``) đứng đầu nếu ``trt`` bật, rồi CUDA, rồi CPU.
+    Mặc định (trt=None) KHÔNG dùng TensorRT: engine dựng chậm ở lần chạy đầu nên
+    session TensorRT được dựng + làm nóng ở luồng nền (xem FaceEngine._warm_trt),
+    còn đường chạy chính luôn là CUDA.
     """
     s = settings()
     if s.device != "cuda":
         return list(s.face_providers)
-    use_trt = s.face_trt if trt is None else trt
+    use_trt = bool(trt)
     out: list = []
     if use_trt:
         try:
@@ -433,7 +453,7 @@ def face_providers_for(gpu: int = 0, trt: Optional[bool] = None) -> list:
         import re
         cache = Path(s.trt_cache_dir) / ("ort-" + re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower())
         cache.mkdir(parents=True, exist_ok=True)
-        out.append(("TensorrtExecutionProvider", {
+        opts = {
             "device_id": gpu,
             "trt_fp16_enable": True,
             "trt_engine_cache_enable": True,
@@ -441,7 +461,9 @@ def face_providers_for(gpu: int = 0, trt: Optional[bool] = None) -> list:
             "trt_timing_cache_enable": True,
             "trt_timing_cache_path": str(cache),
             "trt_max_workspace_size": 2 << 30,
-        }))
+        }
+        opts.update(profile or {})
+        out.append(("TensorrtExecutionProvider", opts))
     out.append(("CUDAExecutionProvider", {"device_id": gpu}))
     out.append("CPUExecutionProvider")
     return out

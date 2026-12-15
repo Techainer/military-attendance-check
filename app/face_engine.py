@@ -363,13 +363,37 @@ class FaceEngine:
         self._alt_rec_output = None
         self._init_insightface(self.model_name, settings)
         self._init_alt_recognizer()
+        import atexit
+        atexit.register(self.close)
 
-    def _make_app(self, model_name: str, allowed_modules, gpu: int, providers: list):
-        """Một FaceAnalysis trên GPU ``gpu`` với danh sách provider cho trước."""
+    def _make_app(self, model_name: str, allowed_modules, gpu: int, providers: list, trt: bool = False):
+        """Một FaceAnalysis trên GPU ``gpu``; luôn chạy CUDA/CPU ngay, TensorRT (nếu
+        ``trt``) làm nóng ở luồng nền rồi mới đổi sang (xem app/face_trt.py)."""
         from insightface.app import FaceAnalysis
+        from app import face_trt
         app = FaceAnalysis(name=model_name, providers=providers, allowed_modules=allowed_modules)
         app.prepare(ctx_id=gpu, det_size=self.det_size, det_thresh=self.det_thresh)
         self._rebuild_sessions(app, providers)
+        for kind, model in (("det", app.models.get("detection")), ("rec", app.models.get("recognition"))):
+            sess = getattr(model, "session", None)
+            if sess is None:
+                continue
+            sw = face_trt.SwitchSession(sess)
+            model.session = sw
+            if trt:
+                in_name = sess.get_inputs()[0].name
+                mf = model.model_file
+                profile = hw.trt_profile_options(in_name, kind, self.det_size[0])
+                provs = hw.face_providers_for(gpu, trt=True, profile=profile)
+
+                def make(mf=mf, provs=provs):
+                    import onnxruntime as ort
+                    return ort.InferenceSession(mf, sess_options=hw.ort_session_options(), providers=provs)
+
+                shapes = face_trt.warm_shapes(kind, self.det_size[0], hw.FACE_REC_OPT_BATCH,
+                                              hw.FACE_REC_MAX_BATCH)
+                self._trt_threads.append(face_trt.start_warm(sw, make, in_name, shapes,
+                                                              f"GPU{gpu}/{kind}"))
         return app
 
     def _init_insightface(self, model_name: str, settings=None):
@@ -381,6 +405,7 @@ class FaceEngine:
         # recognition net (buffalo_l/...) nữa, chỉ cần detection + kps.
         allowed_modules = ['detection'] if FACE_REC_MODEL_PATH else ['detection', 'recognition']
         self._apps: Dict[int, object] = {}
+        self._trt_threads: list = []
         try:
             # Wheel torch (cu128) đem theo libcudnn/libcublas riêng, không nằm trong
             # LD_LIBRARY_PATH hệ thống — nạp trước thì onnxruntime-gpu tìm thấy mà
@@ -394,21 +419,14 @@ class FaceEngine:
                 if g is None:
                     app = self._make_app(model_name, allowed_modules, -1, list(settings.face_providers))
                 else:
-                    try:
-                        app = self._make_app(model_name, allowed_modules, g, hw.face_providers_for(g))
-                    except Exception as e:
-                        if not settings.face_trt:
-                            raise
-                        print(f"[FaceEngine] GPU{g}: TensorRT lỗi ({e}); thử lại bằng CUDA")
-                        app = self._make_app(model_name, allowed_modules, g,
-                                             hw.face_providers_for(g, trt=False))
+                    app = self._make_app(model_name, allowed_modules, g, hw.face_providers_for(g),
+                                         trt=settings.face_trt)
                 self._apps[g if g is not None else 0] = app
                 self.app = self.app or app
                 provs = self._applied_providers(app)
                 print(f"[FaceEngine] GPU{g}: providers={provs} ({time.time() - t0:.0f}s)")
-                if settings.face_trt and "TensorrtExecutionProvider" not in provs:
-                    print(f"[FaceEngine] CẢNH BÁO: GPU{g} yêu cầu TensorRT nhưng đang chạy {provs} "
-                          f"(thiếu libnvinfer/engine lỗi?) — vẫn chạy được nhưng chậm hơn")
+                if settings.face_trt and g is not None:
+                    print(f"[FaceEngine] GPU{g}: chạy CUDA ngay; TensorRT FP16 dựng/làm nóng ở nền")
         except Exception as e:
             print(f"[FaceEngine] Warning: Could not initialize InsightFace on {settings.device}: {e}")
             try:
@@ -437,7 +455,7 @@ class FaceEngine:
                     and os.environ.get("FACE_BATCH", "1") != "0" and not FACE_REC_MODEL_PATH):
                 from app.gpu_sched import MicroBatcher
                 b = MicroBatcher(lambda crops, rec=rec: list(rec.get_feat(crops)),
-                                 max_batch=64, max_wait_s=hw.settings().batch_wait_ms / 1000.0,
+                                 max_batch=hw.FACE_REC_MAX_BATCH, max_wait_s=hw.settings().batch_wait_ms / 1000.0,
                                  name=f"face-rec-gpu{gpu}")
         except Exception as e:
             print(f"[FaceEngine] Không bật gộp batch nhận diện mặt: {e}")
@@ -462,10 +480,39 @@ class FaceEngine:
             f = Face(bbox=bboxes[i, :4], kps=kpss[i] if kpss is not None else None,
                      det_score=bboxes[i, 4])
             faces.append(f)
-            futs.append(batcher.submit(face_align.norm_crop(frame, f.kps, image_size=rec.input_size[0])))
-        for f, fut in zip(faces, futs):
-            f.embedding = fut.result(10)
+            crop = face_align.norm_crop(frame, f.kps, image_size=rec.input_size[0])
+            futs.append((batcher.submit(crop), crop))
+        from app.face_trt import result_or_direct
+        for f, (fut, crop) in zip(faces, futs):
+            f.embedding = result_or_direct(fut, lambda c=crop: rec.get_feat([c])[0])
         return faces
+
+    def wait_trt_ready(self, timeout_s: float = 900.0) -> dict:
+        """Chờ các luồng làm nóng TensorRT xong (dùng cho `warm`/bench). Trả backend
+        hiện tại của từng model con."""
+        deadline = time.time() + timeout_s
+        for t in list(getattr(self, "_trt_threads", [])):
+            t.join(max(0.0, deadline - time.time()))
+        return {f"gpu{g}/{k}": getattr(getattr(m, "session", None), "backend", "?")
+                for g, app in self._apps.items() for k, m in app.models.items()}
+
+    def close(self) -> None:
+        """Dừng bộ gom batch và nhả session ORT theo thứ tự (tránh crash lúc thoát
+        tiến trình do ORT/TensorRT huỷ session sau khi CUDA đã tắt)."""
+        for b in list(getattr(self, "_batchers", {}).values()):
+            if b is not None:
+                b.stop()
+        self._batchers = {}
+        for app in list(getattr(self, "_apps", {}).values()):
+            for m in getattr(app, "models", {}).values():
+                sw = getattr(m, "session", None)
+                if sw is not None and hasattr(sw, "set_active"):
+                    sw._active = None
+                m.session = None
+        self._apps = {}
+        self.app = None
+        import gc
+        gc.collect()
 
     def app_for(self, gpu: Optional[int]):
         """FaceAnalysis của GPU ``gpu`` (None / không có -> bản mặc định)."""
