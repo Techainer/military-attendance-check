@@ -197,6 +197,7 @@ class CameraRuntime:
             fps=camera.get("target_fps", 5), face_engine=face_engine,
             attendance=self.attendance, events=events, data_dir=str(data_path),
             camera_id=self.camera_id, camera_name=self.camera_name,
+            ai_fps=camera.get("ai_fps"),
         )
         self.last_frame_data = None
 

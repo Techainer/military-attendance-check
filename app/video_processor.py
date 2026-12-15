@@ -993,11 +993,14 @@ class VideoProcessor:
         data_dir: str = "data",
         camera_id: str = CAMERA_ID,
         camera_name: str = "",
+        ai_fps: Optional[int] = None,
     ):
         self.camera_id = camera_id
+        # nhịp AI riêng của camera (None -> mặc định toàn cục của máy)
+        self.ai_fps = max(1, int(ai_fps)) if ai_fps else _HW.ai_fps
         self.camera_name = camera_name or camera_id
         self.detector = PersonDetector(model_name=os.environ.get("YOLO_MODEL", "yolo11s.pt"),
-                                       camera_id=camera_id)
+                                       camera_id=camera_id, ai_fps=ai_fps)
         # Model nhận diện khuôn mặt dùng chung được: nó không giữ trạng thái của
         # riêng luồng nào. Bộ phát hiện người thì mỗi camera một bản vì có tracker.
         self.face_engine = face_engine or FaceEngine()
@@ -1880,10 +1883,10 @@ class VideoProcessor:
                     idle = (not self._last_motion) and not has_tracks \
                         and not attendance_active and not restricted_occupied
                     self._ai_mode = "idle" if idle else "active"
-                    min_interval = 1.0 / max(1, AI_IDLE_FPS) if idle else 1.0 / max(1, _HW.ai_fps)
+                    min_interval = 1.0 / max(1, AI_IDLE_FPS) if idle else 1.0 / max(1, self.ai_fps)
                 else:
                     self._ai_mode = "active"
-                    min_interval = 1.0 / max(1, _HW.ai_fps)
+                    min_interval = 1.0 / max(1, self.ai_fps)
 
                 # Giữ đúng tốc độ xử lý mong muốn dù nguồn phát nhanh hơn: lấy
                 # khung MỚI NHẤT nhưng không xử lý dày hơn nhịp đang chọn ở trên.

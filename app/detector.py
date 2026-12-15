@@ -152,6 +152,7 @@ class PersonDetector:
         imgsz: int = None,
         occlusion_grace: float = OCCLUSION_GRACE_SECONDS,
         camera_id: str = "",
+        ai_fps: Optional[int] = None,
     ):
         """
         Initialize the person detector.
@@ -205,7 +206,7 @@ class PersonDetector:
         self.occlusion_grace = occlusion_grace
         # track_id -> {box, conf, hits, last_seen}
         self._tracks: dict = {}
-        self._tracker_cfg_path = self._write_tracker_config(settings.ai_fps)
+        self._tracker_cfg_path = self._write_tracker_config(ai_fps or settings.ai_fps)
         if self._backend is not None:
             self._tracker = self._make_tracker()
 

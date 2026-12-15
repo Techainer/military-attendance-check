@@ -171,6 +171,9 @@ class CameraInput(BaseModel):
     area_name: Optional[str] = Field(default=None, max_length=120)
     enabled: bool = True
     target_fps: int = Field(default=5, ge=1, le=25)
+    # Nhịp AI riêng của camera (khung/giây); None = dùng AI_FPS toàn cục. Camera ít
+    # quan trọng đặt 3-5 để nhường GPU cho camera khác.
+    ai_fps: Optional[int] = Field(default=None, ge=1, le=30)
     # Luồng phụ (độ phân giải thấp hơn), dùng cho ô lưới camera qua go2rtc —
     # không có thì go2rtc dùng lại source_uri, tương thích ngược hoàn toàn.
     substream_uri: Optional[str] = Field(default=None, max_length=2000)
@@ -199,6 +202,7 @@ class CameraPatch(BaseModel):
     area_name: Optional[str] = Field(default=None, max_length=120)
     enabled: Optional[bool] = None
     target_fps: Optional[int] = Field(default=None, ge=1, le=25)
+    ai_fps: Optional[int] = Field(default=None, ge=1, le=30)
     substream_uri: Optional[str] = Field(default=None, max_length=2000)
 
     def apply_to(self, existing: dict) -> dict:
