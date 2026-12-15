@@ -205,8 +205,9 @@ check("GET cả /System/time và /System/time/ntpServers trước khi quyết đ
       {"/ISAPI/System/time", "/ISAPI/System/time/ntpServers"} <= {p for _, p in _requests}, str(_requests))
 check("đã PUT /System/time/ntpServers với hostName = CAMERA_NTP_SERVER",
       _ntp_state["host_name"] == camera_clock.CAMERA_NTP_SERVER, str(_ntp_state))
-check("portNo/synchronizeInterval đúng mặc định (123 / 60)",
-      _ntp_state["port_no"] == "123" and _ntp_state["synchronize_interval"] == "60", str(_ntp_state))
+check("portNo/synchronizeInterval đúng mặc định (123 / CAMERA_NTP_INTERVAL_MIN)",
+      _ntp_state["port_no"] == "123"
+      and _ntp_state["synchronize_interval"] == str(camera_clock.NTP_SYNCHRONIZE_INTERVAL_MIN), str(_ntp_state))
 check("đã PUT /System/time với timeMode=NTP, timeZone=CST-7:00:00",
       _camera_state["time_mode"] == "NTP" and _camera_state["time_zone"] == "CST-7:00:00", str(_camera_state))
 check("time_mode trả về cho caller là NTP (expose qua read())", ntp_result["time_mode"] == "NTP", str(ntp_result))
