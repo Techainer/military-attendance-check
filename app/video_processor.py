@@ -2399,7 +2399,7 @@ class VideoProcessor:
                 reader = nvdec.make_reader(video_path, self.detector.gpu)
                 if reader is not None:
                     print(f"[Camera] {self.camera_id}: giải mã NVDEC trên GPU{reader.gpu}")
-                    reader.start()
+                    await asyncio.to_thread(reader.start)  # chờ khung đầu, không chặn vòng sự kiện
                     if reader.fallback_to_cpu:
                         print(f"[Camera] {self.camera_id}: NVDEC lỗi ({reader.error}) -> giải mã CPU")
                         reader.stop()

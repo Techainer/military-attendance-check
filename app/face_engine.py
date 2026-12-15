@@ -13,7 +13,8 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Optional, Tuple
 
-from app import hw
+from app import hw, gpu_face
+from app.gpu_frame import GpuFrame, to_numpy
 
 # Mẫu khuôn mặt BỔ SUNG cho mỗi quân nhân (ngoài ảnh đăng ký chính). Ảnh đăng ký
 # là ảnh chụp gần, nét; còn camera giám sát đặt cao cho mặt chỉ vài chục pixel,
@@ -342,6 +343,7 @@ class FaceEngine:
         # đang bị ghi đè.
         self._db_lock = threading.Lock()
         self.unknown_log = UnknownFaceLog()
+        self._gpu_face_broken = False
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.avatars_dir.mkdir(parents=True, exist_ok=True)
@@ -447,6 +449,17 @@ class FaceEngine:
     def _faces(self, frame: np.ndarray, gpu: Optional[int]):
         """Như app.get(frame) nhưng embedding gộp batch chéo camera (xem _rec_batcher)."""
         app = self.app_for(gpu)
+        if isinstance(frame, GpuFrame):
+            # Khung đang ở GPU (NVDEC): dò + canh + embedding đều trên GPU (app/gpu_face.py);
+            # lỗi thì tải khung về CPU rồi chạy đường cũ.
+            if gpu_face.enabled() and not self._gpu_face_broken:
+                try:
+                    return gpu_face.faces(app, frame, gpu, hw.settings().batch_wait_ms / 1000.0,
+                                          use_rec=not FACE_REC_MODEL_PATH)
+                except Exception as e:
+                    self._gpu_face_broken = True
+                    print(f"[FaceEngine] Đường mặt trên GPU lỗi, quay về CPU: {e}")
+            frame = frame.cpu()
         batcher = self._rec_batcher(gpu)
         det = app.models.get("detection") if batcher is not None else None
         if det is None:
@@ -1021,7 +1034,9 @@ class FaceEngine:
                 # FACE_REC_MODEL đặt -> InsightFace chỉ chạy detection (xem
                 # _init_insightface), f.embedding luôn None -> tính riêng bằng
                 # model thay thế trên ảnh đã canh thẳng (cũng dùng luôn làm "_crop").
-                aligned = _aligned_crop(frame, kps)
+                aligned = getattr(f, "_aligned", None)
+                if aligned is None:
+                    aligned = _aligned_crop(to_numpy(frame), kps)
                 emb = self._alt_embed(aligned) if use_alt else f.embedding
                 all_detected_faces.append({
                     "bbox": f.bbox.astype(int),
@@ -1119,7 +1134,11 @@ class FaceEngine:
             if 0 < short_side < FACE_RESCAN_MIN_SHORT_SIDE:
                 scale = min(FACE_RESCAN_MAX_UPSCALE, FACE_RESCAN_MIN_SHORT_SIDE / short_side)
             if scale > 1.0:
-                crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+                if isinstance(crop, GpuFrame):
+                    crop = crop.resize(int(round(crop.shape[1] * scale)), int(round(crop.shape[0] * scale)),
+                                       mode="bicubic")
+                else:
+                    crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
 
             for face in self.recognize_faces_in_frame(crop, gpu=gpu):
                 fb = face["bbox"]

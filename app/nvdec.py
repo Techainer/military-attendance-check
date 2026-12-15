@@ -277,8 +277,11 @@ def _make_cls():
                     ok = self._session()
                 except Exception as e:
                     ok = False
-                    self.error = f"NVDEC: {e}"
-                    logger.warning("[nvdec] phiên lỗi: %s", e)
+                    first = (str(e).strip().splitlines() or [type(e).__name__])[0][:160]
+                    self.error = f"NVDEC: {first}"
+                    if first != getattr(self, "_last_err", None):   # không in lặp mỗi lần thử nối lại
+                        self._last_err = first
+                        logger.warning("[nvdec] %s: phiên lỗi: %s", mask_credentials(self.rtsp_url), first)
                 if self._stop_flag or self.fallback_to_cpu:
                     break
                 now = time.monotonic()
