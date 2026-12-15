@@ -287,6 +287,8 @@ class FaceEngine:
 
     # Mặt nhỏ hơn ngưỡng này (tính bằng pixel bề ngang) cho embedding kém tin cậy
     # nên phải vượt ngưỡng tương đồng cao hơn mới được chấp nhận.
+    _apps: Dict[int, object] = {}   # gpu -> FaceAnalysis (đa GPU); rỗng = chỉ self.app
+
     SMALL_FACE_PIXELS = 44
     SMALL_FACE_PENALTY = 0.06
     # Khoảng cách tối thiểu giữa người khớp nhất và người khớp nhì, tránh nhận nhầm
@@ -362,50 +364,65 @@ class FaceEngine:
         self._init_insightface(self.model_name, settings)
         self._init_alt_recognizer()
 
+    def _make_app(self, model_name: str, allowed_modules, gpu: int, providers: list):
+        """Một FaceAnalysis trên GPU ``gpu`` với danh sách provider cho trước."""
+        from insightface.app import FaceAnalysis
+        app = FaceAnalysis(name=model_name, providers=providers, allowed_modules=allowed_modules)
+        app.prepare(ctx_id=gpu, det_size=self.det_size, det_thresh=self.det_thresh)
+        self._rebuild_sessions(app, providers)
+        return app
+
     def _init_insightface(self, model_name: str, settings=None):
-        """Initialize the InsightFace FaceAnalysis application."""
+        """Initialize the InsightFace FaceAnalysis application(s): mỗi GPU một bản
+        (đa GPU), TensorRT FP16 nếu bật rồi lần lượt rơi về CUDA/CPU khi lỗi."""
         settings = settings or hw.settings()
         # FACE_REC_MODEL đặt -> tự tính embedding bằng model ONNX khác (xem
         # _init_alt_recognizer/_alt_embed), không cần InsightFace tải sẵn
         # recognition net (buffalo_l/...) nữa, chỉ cần detection + kps.
         allowed_modules = ['detection'] if FACE_REC_MODEL_PATH else ['detection', 'recognition']
+        self._apps: Dict[int, object] = {}
         try:
             # Wheel torch (cu128) đem theo libcudnn/libcublas riêng, không nằm trong
             # LD_LIBRARY_PATH hệ thống — nạp trước thì onnxruntime-gpu tìm thấy mà
             # không cần chỉnh biến môi trường trong container (no-op nếu không phải
             # CUDA hoặc bản onnxruntime không có preload_dlls()).
             hw.preload_cuda_dlls()
-            from insightface.app import FaceAnalysis
-
             print(f"[FaceEngine] Initializing InsightFace ({model_name})...")
-            # Chỉ tải detection + recognition: landmark_2d_106, landmark_3d_68,
-            # genderage không được dùng ở đâu trong app/static (đã rà soát), tải
-            # thêm chỉ tốn thời gian khởi động và RAM vô ích.
-            self.app = FaceAnalysis(
-                name=model_name,
-                providers=list(settings.face_providers),
-                allowed_modules=allowed_modules,
-            )
-            ctx_id = 0 if settings.device == "cuda" else -1
-            self.app.prepare(ctx_id=ctx_id, det_size=self.det_size, det_thresh=self.det_thresh)
-            self._rebuild_sessions(settings)
-            providers_applied = self._applied_providers()
-            print(f"[FaceEngine] InsightFace initialized. Providers: {providers_applied}")
+            gpus = settings.gpus if settings.device == "cuda" else (None,)
+            for g in gpus:
+                t0 = time.time()
+                if g is None:
+                    app = self._make_app(model_name, allowed_modules, -1, list(settings.face_providers))
+                else:
+                    try:
+                        app = self._make_app(model_name, allowed_modules, g, hw.face_providers_for(g))
+                    except Exception as e:
+                        if not settings.face_trt:
+                            raise
+                        print(f"[FaceEngine] GPU{g}: TensorRT lỗi ({e}); thử lại bằng CUDA")
+                        app = self._make_app(model_name, allowed_modules, g,
+                                             hw.face_providers_for(g, trt=False))
+                self._apps[g if g is not None else 0] = app
+                self.app = self.app or app
+                provs = self._applied_providers(app)
+                print(f"[FaceEngine] GPU{g}: providers={provs} ({time.time() - t0:.0f}s)")
+                if settings.face_trt and "TensorrtExecutionProvider" not in provs:
+                    print(f"[FaceEngine] CẢNH BÁO: GPU{g} yêu cầu TensorRT nhưng đang chạy {provs} "
+                          f"(thiếu libnvinfer/engine lỗi?) — vẫn chạy được nhưng chậm hơn")
         except Exception as e:
             print(f"[FaceEngine] Warning: Could not initialize InsightFace on {settings.device}: {e}")
             try:
-                from insightface.app import FaceAnalysis
-                self.app = FaceAnalysis(
-                    name=model_name,
-                    providers=['CPUExecutionProvider'],
-                    allowed_modules=allowed_modules,
-                )
-                self.app.prepare(ctx_id=-1, det_size=self.det_size, det_thresh=self.det_thresh)
-                self._rebuild_sessions(hw.settings())
+                self._apps = {}
+                self.app = self._make_app(model_name, allowed_modules, -1, ['CPUExecutionProvider'])
+                self._apps[0] = self.app
                 print(f"[FaceEngine] InsightFace initialized on CPU. Providers: {self._applied_providers()}")
             except Exception as ex:
                 print(f"[FaceEngine] Error loading InsightFace model: {ex}")
                 self.app = None
+
+    def app_for(self, gpu: Optional[int]):
+        """FaceAnalysis của GPU ``gpu`` (None / không có -> bản mặc định)."""
+        return self._apps.get(gpu, self.app) if gpu is not None else self.app
 
     def _init_alt_recognizer(self) -> None:
         """Model nhận diện THAY THẾ (vd. AdaFace) qua ``FACE_REC_MODEL=<path.onnx>``
@@ -443,39 +460,39 @@ class FaceEngine:
             print(f"[FaceEngine] Lỗi tính embedding model thay thế: {e}")
             return None
 
-    def _rebuild_sessions(self, settings) -> None:
+    def _rebuild_sessions(self, app, providers: list) -> None:
         """Dựng lại ORT session của từng model con (detection/recognition) với
         SessionOptions đúng số luồng + tối ưu đồ thị tối đa.
 
         insightface tự tạo session bên trong FaceAnalysis(...) (model_zoo.get_model)
         chỉ với providers, KHÔNG có SessionOptions — mỗi model tự xin hết số nhân CPU,
         tranh nhau và tranh với torch (YOLO) chạy cùng tiến trình. Giữ nguyên file
-        .onnx + providers đang áp dụng, chỉ đổi SessionOptions nên không cần load
-        lại từ đầu hay gọi lại prepare().
+        .onnx, dựng lại với SessionOptions + đúng danh sách provider (kèm tuỳ chọn
+        TensorRT/device_id — ``session.get_providers()`` chỉ trả tên nên không dùng).
         """
         try:
             import onnxruntime as ort
         except ImportError:
             return
-        for model in getattr(self.app, "models", {}).values():
+        for model in getattr(app, "models", {}).values():
             session = getattr(model, "session", None)
             model_file = getattr(model, "model_file", None)
             if session is None or model_file is None:
                 continue
             try:
                 so = hw.ort_session_options()
-                model.session = ort.InferenceSession(
-                    model_file, sess_options=so, providers=session.get_providers()
-                )
+                model.session = ort.InferenceSession(model_file, sess_options=so, providers=providers)
             except Exception as e:
                 print(f"[FaceEngine] Không dựng lại được session cho {type(model).__name__}: {e}")
+                if any(isinstance(p, tuple) and p[0] == "TensorrtExecutionProvider" for p in providers):
+                    raise
 
-    def _applied_providers(self) -> list:
+    def _applied_providers(self, app=None) -> list:
         """Providers THỰC SỰ đang chạy (onnxruntime có thể rơi về CPU dù xin CUDA
         nếu máy cài bản CPU-only), lấy từ session của model detection để log đúng
         sự thật thay vì lặp lại danh sách đã xin."""
         try:
-            det_model = self.app.models.get("detection")
+            det_model = (app or self.app).models.get("detection")
             if det_model is not None and getattr(det_model, "session", None) is not None:
                 return det_model.session.get_providers()
         except Exception:
@@ -930,7 +947,7 @@ class FaceEngine:
         norm_emb, _cropped, bbox, aligned = extracted
         return norm_emb, aligned, int(bbox[2] - bbox[0])
 
-    def recognize_faces_in_frame(self, frame: np.ndarray) -> List[Dict]:
+    def recognize_faces_in_frame(self, frame: np.ndarray, gpu: Optional[int] = None) -> List[Dict]:
         """
         Quét khuôn mặt trên TOÀN khung hình một lượt duy nhất rồi so với CSDL.
 
@@ -952,7 +969,7 @@ class FaceEngine:
         use_alt = getattr(self, "_alt_rec_session", None) is not None
 
         try:
-            for f in self.app.get(frame):
+            for f in self.app_for(gpu).get(frame):
                 kps = getattr(f, "kps", None)
                 # FACE_REC_MODEL đặt -> InsightFace chỉ chạy detection (xem
                 # _init_insightface), f.embedding luôn None -> tính riêng bằng
@@ -1011,7 +1028,8 @@ class FaceEngine:
 
         return results
 
-    def recognize_in_regions(self, frame: np.ndarray, regions: List[Tuple[int, int, int, int]]) -> List[Dict]:
+    def recognize_in_regions(self, frame: np.ndarray, regions: List[Tuple[int, int, int, int]],
+                             gpu: Optional[int] = None) -> List[Dict]:
         """Quét lại khuôn mặt bên trong từng vùng ảnh nhỏ rồi quy chiếu về toạ độ gốc.
 
         Camera độ phân giải thấp cho khuôn mặt chỉ vài chục pixel (16-45px) trên
@@ -1056,7 +1074,7 @@ class FaceEngine:
             if scale > 1.0:
                 crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
 
-            for face in self.recognize_faces_in_frame(crop):
+            for face in self.recognize_faces_in_frame(crop, gpu=gpu):
                 fb = face["bbox"]
                 face["bbox"] = [
                     int(fb[0] / scale) + hx1, int(fb[1] / scale) + hy1,
