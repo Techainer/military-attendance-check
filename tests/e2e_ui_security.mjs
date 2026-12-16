@@ -10,6 +10,11 @@ const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8199';
 const PASSWORD = process.env.E2E_PASSWORD;
 const CAMERA = process.env.E2E_CAMERA;
 const SECRET = process.env.E2E_SECRET || '';
+// Tên camera hiển thị trong bảng (stack thử cục bộ: "Cam thử SEC")
+const CAMNAME = process.env.E2E_CAMERA_NAME || 'Cam thử SEC';
+// Vi phạm CSP do proxy bên ngoài chèn (vd. Cloudflare tunnel chèn beacon cloudflareinsights) — không phải mã của trang
+const CSP_IGNORE = process.env.E2E_CSP_IGNORE ? new RegExp(process.env.E2E_CSP_IGNORE) : null;
+const isCsp = (t) => /Content Security Policy|violates the following|Refused to/.test(t) && !(CSP_IGNORE && CSP_IGNORE.test(t));
 const require = createRequire((process.env.PLAYWRIGHT_DIR || '/root/node_modules/playwright') + '/');
 const { chromium } = require('playwright');
 
@@ -42,7 +47,7 @@ const wsUrls = [];
 const apiStatus = [];
 page.on('console', (m) => {
     const t = m.text();
-    if (/Content Security Policy|violates the following|Refused to/.test(t)) cspViolations.push(t.slice(0, 200));
+    if (isCsp(t)) cspViolations.push(t.slice(0, 200));
     else if (m.type() === 'error') consoleErrors.push(t.slice(0, 200));
 });
 page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + String(e).slice(0, 200)));
@@ -79,13 +84,13 @@ check('JS không đọc được cookie phiên', !(await page.evaluate(() => doc
 console.log('\n[3] Điều hướng bằng onclick (uỷ quyền sự kiện, không eval)');
 await page.click('#nav-cameras');
 await page.waitForSelector('#view-cameras.active, #view-cameras:not([style*="none"])', { timeout: 8000 }).catch(() => {});
-check('chuyển sang màn Camera (onclick switchNavTab) và liệt kê camera', await page.locator('#view-cameras tr:has-text("Cam thử SEC")').last().isVisible({ timeout: 8000 }).catch(() => false));
+check('chuyển sang màn Camera (onclick switchNavTab) và liệt kê camera', await page.locator(`#view-cameras tr:has-text("${CAMNAME}")`).last().waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false));
 await page.click('#nav-registration');
 check('chuyển sang màn Đăng ký (switchNavTab)', await page.locator('#face-reg-form').isVisible({ timeout: 5000 }).catch(() => false));
 await page.click('#nav-cameras');
 
 console.log('\n[4] Xem trực tiếp (go2rtc qua nginx: WebRTC/MSE) — onclick với đối số JSON');
-await page.locator('button:has-text("Xem luồng")').last().click();
+await page.locator(`#view-cameras tr:has-text("${CAMNAME}") button:has-text("Xem luồng")`).last().click();
 const vsel = '#camera-stream-modal video, .modal-backdrop video, video-stream, video';
 let playing = false;
 for (let i = 0; i < 40 && !playing; i++) {
@@ -112,7 +117,7 @@ console.log('\n[4b] WebRTC thật (phiên sạch, không móc sự kiện) qua n
     await p.waitForSelector('#nav-cameras', { state: 'visible' });
     await p.click('#nav-cameras');
     await p.waitForTimeout(2500);
-    await p.locator('button:has-text("Xem luồng")').last().click();
+    await p.locator(`tr:has-text("${CAMNAME}") button:has-text("Xem luồng")`).last().click();
     let m = 'không rõ';
     for (let i = 0; i < 30 && m !== 'RTC'; i++) {
         await p.waitForTimeout(1000);
@@ -150,7 +155,7 @@ const browser2 = await chromium.launch({ headless: true, args: [
 const ctx2 = await browser2.newContext({ ignoreHTTPSErrors: true, permissions: ['camera'] });
 const page2 = await ctx2.newPage();
 page2.setDefaultTimeout(20000);
-page2.on('console', (m) => { if (/Content Security Policy|violates the following|Refused to/.test(m.text())) cspViolations.push(m.text().slice(0, 200)); });
+page2.on('console', (m) => { if (isCsp(m.text())) cspViolations.push(m.text().slice(0, 200)); });
 page2.on('response', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) apiStatus.push([r.request().method(), u.pathname, r.status()]); });
 await page2.goto(BASE + '/', { waitUntil: 'load' });
 await page2.fill('#login-username', 'qtht');
@@ -197,7 +202,7 @@ check('cookie phiên đã xoá', !(await ctx.cookies()).some((c) => c.name === '
 
 console.log('\n[10] Tổng kết');
 check('toàn phiên không có vi phạm CSP', cspViolations.length === 0, cspViolations.slice(0, 3).join(' | '));
-const relevantErrors = consoleErrors.filter((e) => !/status of 40[019]|status of 502|Failed to load resource|Không phát hiện được khuôn mặt|Empty src attribute/.test(e));
+const relevantErrors = consoleErrors.filter((e) => !/status of 40[019]|status of 502|Failed to load resource|Không phát hiện được khuôn mặt|Empty src attribute/.test(e) && !(CSP_IGNORE && CSP_IGNORE.test(e)));
 check('không lỗi JS ngoài ý muốn', relevantErrors.length === 0, relevantErrors.slice(0, 3).join(' | '));
 
 await browser.close();
