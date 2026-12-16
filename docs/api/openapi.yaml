@@ -1263,7 +1263,7 @@ components:
             multicast, hay loopback trỏ vào cổng dịch vụ nội bộ (80, 443, 1984,
             8199, 8555, 18554). Nguồn `file` chỉ chạy được khi tệp nằm trong
             `uploads/` (hoặc thư mục khai ở biến môi trường `HORUS_MEDIA_DIRS`).
-          example: rtsp://10.0.0.21:554/stream1
+          example: rtsp://192.0.2.21:554/stream1
         code: { type: string, maxLength: 60, example: CAM-01 }
         area_name:
           type: string

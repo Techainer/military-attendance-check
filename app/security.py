@@ -25,8 +25,8 @@ from starlette.requests import HTTPConnection
 # onclick="..." không chạy được, static/csp-events.js dựng lại cơ chế đó bằng
 # uỷ quyền sự kiện (không dùng eval). Mọi tài nguyên cùng gốc, KHÔNG CDN (LAN
 # không có Internet): font tự host ở /static/fonts.
-# connect-src có ws:/wss: vì Safari cũ chưa coi 'self' gồm cả WebSocket cùng gốc
-# (WebRTC/MSE của go2rtc đi qua WebSocket /go2rtc/api/ws).
+# connect-src chỉ 'self': CSP3 cho phép 'self' khớp cả ws:/wss: cùng gốc (Chrome/Firefox/Safari>=15.4); không dùng ws: wss:
+# (WebRTC/MSE của go2rtc đi qua WebSocket /go2rtc/api/ws; ZAP báo 'CSP wildcard directive' nếu có ws:).
 CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self'",
@@ -36,7 +36,7 @@ CSP = "; ".join([
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "font-src 'self'",
-    "connect-src 'self' ws: wss: blob:",
+    "connect-src 'self' blob:",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

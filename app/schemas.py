@@ -189,7 +189,7 @@ class CameraInput(BaseModel):
     @model_validator(mode="after")
     def _check_uri(self):
         if self.source_type == "rtsp" and "://" not in self.source_uri:
-            raise ValueError("nguồn rtsp phải là URL đầy đủ, ví dụ rtsp://10.0.0.21:554/stream1")
+            raise ValueError("nguồn rtsp phải là URL đầy đủ, ví dụ rtsp://192.0.2.21:554/stream1")
         # SSRF / chạy lệnh qua go2rtc (exec:, ffmpeg:, file:...) — xem app/security.py
         reason = security.validate_source_uri(self.source_uri, self.source_type)
         if reason:
