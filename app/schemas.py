@@ -7,6 +7,7 @@ Chỉ khai những gì backend thực sự nhận. Ràng buộc ở đây phải
 
 from typing import List, Optional
 
+from app import security
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.safety import RULE_ATTENDANCE, RULE_CROSSING, RULE_RESTRICTED
@@ -189,6 +190,14 @@ class CameraInput(BaseModel):
     def _check_uri(self):
         if self.source_type == "rtsp" and "://" not in self.source_uri:
             raise ValueError("nguồn rtsp phải là URL đầy đủ, ví dụ rtsp://10.0.0.21:554/stream1")
+        # SSRF / chạy lệnh qua go2rtc (exec:, ffmpeg:, file:...) — xem app/security.py
+        reason = security.validate_source_uri(self.source_uri, self.source_type)
+        if reason:
+            raise ValueError(f"source_uri: {reason}")
+        if self.substream_uri:
+            reason = security.validate_source_uri(self.substream_uri, "rtsp")
+            if reason:
+                raise ValueError(f"substream_uri: {reason}")
         return self
 
 

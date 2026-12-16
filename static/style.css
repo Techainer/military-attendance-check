@@ -3086,3 +3086,17 @@ a.btn-clip-ctrl {
         min-height: 0;
     }
 }
+
+/* Luật CSS của vendor/go2rtc/video-stream.js (trước đây nằm trong <style> nội tuyến, bị CSP chặn) */
+video-stream { position: relative; }
+video-stream .info {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 12px;
+    color: white;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+}

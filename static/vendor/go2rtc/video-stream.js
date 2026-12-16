@@ -28,23 +28,8 @@ class VideoStream extends VideoRTC {
         console.debug('stream.oninit');
         super.oninit();
 
+        // HORUS: bỏ khối <style> nội tuyến (CSP style-src 'self'); luật CSS chuyển sang static/style.css
         this.innerHTML = `
-        <style>
-        video-stream {
-            position: relative;
-        }
-        .info {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            padding: 12px;
-            color: white;
-            display: flex;
-            justify-content: space-between;
-            pointer-events: none;
-        }
-        </style>
         <div class="info">
             <div class="status"></div>
             <div class="mode"></div>

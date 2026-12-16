@@ -361,7 +361,7 @@ function renderNotificationPanel() {
         const place = card.querySelector('.event-location');
         const descText = desc ? desc.textContent : '';
         const metaText = [time ? time.textContent : '', place ? place.textContent : ''].filter(Boolean).join(' · ');
-        return `<button type="button" class="notification-panel-item" role="menuitem" onclick="openSafetyFromNotification()">
+        return `<button type="button" class="notification-panel-item" role="menuitem" data-onclick="openSafetyFromNotification()">
             ${esc(descText)}
             <span class="noti-item-time">${esc(metaText)}</span>
         </button>`;
@@ -1085,10 +1085,10 @@ function renderEventCard(container, event, prepend) {
     const time = new Date(event.occurred_at).toLocaleTimeString('vi-VN');
     const place = [event.camera_name, event.area_name].filter(Boolean).join(' · ');
     const clipBtn = event.clip_url
-        ? `<button class="btn-event-clip" onclick="viewEventClip('${event.id}')">▶️ Xem clip 10s</button>` : '';
+        ? `<button class="btn-event-clip" data-onclick="viewEventClip('${event.id}')">▶️ Xem clip 10s</button>` : '';
     const ackBtn = event.acked
         ? `<button class="btn-event-processed" disabled>✓ ${event.acked_by || 'Đã xử lý'}</button>`
-        : `<button class="btn-event-confirm" onclick="ackEvent('${event.id}')">Xác nhận xử lý</button>`;
+        : `<button class="btn-event-confirm" data-onclick="ackEvent('${event.id}')">Xác nhận xử lý</button>`;
 
     card.innerHTML = `
         <div class="event-card-header">
@@ -1096,7 +1096,7 @@ function renderEventCard(container, event, prepend) {
             <span class="event-time">${time}</span>
         </div>
         <p class="event-desc">${event.message}</p>
-        ${event.snapshot_url ? `<img class="event-thumb" src="${event.snapshot_url}" onclick="openEvidence('${event.snapshot_url}','${event.message.replace(/'/g, '')}')" alt="Ảnh sự kiện">` : ''}
+        ${event.snapshot_url ? `<img class="event-thumb" src="${event.snapshot_url}" data-onclick="openEvidence('${event.snapshot_url}','${event.message.replace(/'/g, '')}')" alt="Ảnh sự kiện">` : ''}
         <div class="event-location">${place}</div>
         <div class="event-card-actions">${clipBtn}${ackBtn}</div>
     `;
@@ -1236,16 +1236,16 @@ function renderViolationHistory(items) {
 
         const imgCell = event.snapshot_url
             ? `<img class="evidence-thumb" loading="lazy" src="${event.snapshot_url}"
-                    onclick="openEvidence('${event.snapshot_url}','${esc(event.message).replace(/'/g, "\\'")}')" alt="Ảnh vi phạm">`
+                    data-onclick="openEvidence('${event.snapshot_url}','${esc(event.message).replace(/'/g, "\\'")}')" alt="Ảnh vi phạm">`
             : '<span style="color:#94a3b8;">—</span>';
         const clipCell = event.clip_url
-            ? `<button class="btn-event-clip" onclick="viewEventClip('${event.id}')">▶️ Xem clip</button>`
+            ? `<button class="btn-event-clip" data-onclick="viewEventClip('${event.id}')">▶️ Xem clip</button>`
             : '<span style="color:#94a3b8;">—</span>';
         const statusBadge = event.acked
             ? '<span class="event-history-badge acked">Đã xử lý</span>'
             : '<span class="event-history-badge unacked">Chưa xử lý</span>';
         const actionCell = event.acked ? '<span style="color:#94a3b8;">—</span>'
-            : `<button class="btn-event-confirm" onclick="ackEvent('${event.id}')">Xác nhận xử lý</button>`;
+            : `<button class="btn-event-confirm" data-onclick="ackEvent('${event.id}')">Xác nhận xử lý</button>`;
 
         const row = document.createElement('tr');
         row.id = `vh-${event.id}`;
@@ -1576,14 +1576,14 @@ async function loadUnknownFaces() {
         const t = new Date(it.last_seen);
         const when = isNaN(t) ? '' : t.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
         const imgs = Array.from({ length: it.samples }, (_, i) =>
-            `<img src="/api/faces/unknown/${it.id}/image?i=${i}" data-i="${i}" alt="Khuôn mặt chưa xác định" title="Bấm để bỏ/chọn ảnh này" loading="lazy" onclick="this.classList.toggle('excluded')">`).join('');
+            `<img src="/api/faces/unknown/${it.id}/image?i=${i}" data-i="${i}" alt="Khuôn mặt chưa xác định" title="Bấm để bỏ/chọn ảnh này" loading="lazy" data-onclick="this.classList.toggle('excluded')">`).join('');
         return `
             <div class="unknown-face" data-id="${it.id}">
                 <div class="unknown-face-imgs">${imgs}</div>
                 <div class="unknown-face-meta">${esc(it.camera_id)} · ${when} · mặt ${it.face_width}px${it.tracks > 1 ? ` · ${it.tracks} lượt xuất hiện` : ''}</div>
                 <div class="unknown-face-actions">
                     <select aria-label="Chọn quân nhân"><option value="">— Là ai? —</option>${options}</select>
-                    <button type="button" class="btn-primary-green btn-sm" onclick="assignUnknownFace('${it.id}', this)">Gán</button>
+                    <button type="button" class="btn-primary-green btn-sm" data-onclick="assignUnknownFace('${it.id}', this)">Gán</button>
                 </div>
             </div>`;
     }).join('');
@@ -1709,7 +1709,7 @@ async function startPersonCapture() {
             imgsBox.innerHTML = Array.from({ length: item.samples || 0 }, (_, i) =>
                 `<img src="/api/faces/unknown/${item.id}/image?i=${i}" data-i="${i}"
                       alt="Ảnh mẫu vừa chụp" title="Bấm để bỏ/chọn ảnh này" loading="lazy"
-                      onclick="this.classList.toggle('excluded')">`).join('');
+                      data-onclick="this.classList.toggle('excluded')">`).join('');
         }
         if (saveBtn) saveBtn.style.display = (item.samples || 0) ? 'inline-flex' : 'none';
     } catch (e) {
@@ -1802,9 +1802,9 @@ function renderPersonnelTable(list) {
             <td><span class="status-tag status-active">${p.status || 'Active'}</span></td>
             <td>
                 <div class="action-btn-group">
-                    <button class="icon-btn" title="Chỉnh sửa" aria-label="Chỉnh sửa" onclick="editPerson('${p.id}')">✏️</button>
-                    <button class="icon-btn" title="Thêm ảnh mẫu khuôn mặt (ảnh khác góc / ảnh từ camera)" aria-label="Thêm ảnh mẫu" onclick="pickFaceSample('${p.id}')">🖼️</button>
-                    <button class="icon-btn icon-btn-delete" title="Xoá" aria-label="Xoá quân nhân" onclick="deletePerson('${p.id}')">🗑️</button>
+                    <button class="icon-btn" title="Chỉnh sửa" aria-label="Chỉnh sửa" data-onclick="editPerson('${p.id}')">✏️</button>
+                    <button class="icon-btn" title="Thêm ảnh mẫu khuôn mặt (ảnh khác góc / ảnh từ camera)" aria-label="Thêm ảnh mẫu" data-onclick="pickFaceSample('${p.id}')">🖼️</button>
+                    <button class="icon-btn icon-btn-delete" title="Xoá" aria-label="Xoá quân nhân" data-onclick="deletePerson('${p.id}')">🗑️</button>
                 </div>
             </td>
         `;
@@ -2250,11 +2250,11 @@ function renderZoneList() {
                 <span class="muted">${z.points.length} điểm${z.enabled ? '' : ' · đang tắt'}</span>
             </div>
             <div class="zone-row-actions">
-                <button class="icon-btn" title="Sửa vùng" aria-label="Sửa vùng" onclick="editZone('${z.id}')">✏️</button>
+                <button class="icon-btn" title="Sửa vùng" aria-label="Sửa vùng" data-onclick="editZone('${z.id}')">✏️</button>
                 <button class="icon-btn" title="${z.enabled ? 'Tắt vùng' : 'Bật vùng'}" aria-label="${z.enabled ? 'Tắt vùng' : 'Bật vùng'}"
-                        onclick="toggleZone('${z.id}', ${!z.enabled})">${z.enabled ? '🔕' : '🔔'}</button>
+                        data-onclick="toggleZone('${z.id}', ${!z.enabled})">${z.enabled ? '🔕' : '🔔'}</button>
                 <button class="icon-btn icon-btn-delete" title="Xoá vùng" aria-label="Xoá vùng"
-                        onclick="deleteZone('${z.id}','${esc(z.name)}')">🗑️</button>
+                        data-onclick="deleteZone('${z.id}','${esc(z.name)}')">🗑️</button>
             </div>
         </div>`;
     }).join('');
@@ -2547,8 +2547,8 @@ function renderSchedulesTable(schedules) {
                 </div>
             </td>
             <td>
-                <button class="icon-btn icon-btn-edit" title="Sửa ca" aria-label="Sửa ca" onclick="editSchedule('${sch.id}')">✏️</button>
-                <button class="icon-btn icon-btn-delete" title="Xoá ca" aria-label="Xoá ca" onclick="deleteSchedule('${sch.id}')">🗑️</button>
+                <button class="icon-btn icon-btn-edit" title="Sửa ca" aria-label="Sửa ca" data-onclick="editSchedule('${sch.id}')">✏️</button>
+                <button class="icon-btn icon-btn-delete" title="Xoá ca" aria-label="Xoá ca" data-onclick="deleteSchedule('${sch.id}')">🗑️</button>
             </td>
         `;
         schedulesTbody.appendChild(row);
@@ -2723,7 +2723,7 @@ function renderEvidenceCell(check, log, phaseLabel) {
         ? `<div class="cell-subtext font-mono">${esc(new Date(check.evidence_captured_at).toLocaleTimeString('vi-VN'))}</div>` : '';
     return `<img src="${check.evidence}" class="evidence-thumb" loading="lazy"`
         + ` alt="Bằng chứng ${phaseLabel}"`
-        + ` onclick="openEvidenceModal('${check.evidence}', '${phaseLabel}', '${caption.replace(/'/g, "\\'")}')">`
+        + ` data-onclick="openEvidenceModal('${check.evidence}', '${phaseLabel}', '${caption.replace(/'/g, "\\'")}')">`
         + capturedAt;
 }
 
@@ -2777,7 +2777,7 @@ function renderAttendanceLogsTable(logs) {
             <td>${renderEvidenceCell(endCheck, log, 'Cuối giờ')}</td>
             <td style="max-width: 260px;">${renderAbsentList(log)}</td>
             <td><span class="status-tag ${statusClass}">${esc(log.status)}</span></td>
-            <td><button class="btn-event-clip" onclick="openLogModal('${log.id}')">Xem chi tiết</button></td>
+            <td><button class="btn-event-clip" data-onclick="openLogModal('${log.id}')">Xem chi tiết</button></td>
         `;
         attendanceLogsTbody.appendChild(row);
     });
@@ -2849,7 +2849,7 @@ function openLogModal(logId) {
             const c = checks[ph];
             return `<figure class="evidence-figure">
                 <img src="${c.evidence}" alt="Ảnh điểm danh ${esc(c.phase_label)}"
-                     onclick="openEvidence('${c.evidence}','${esc(c.phase_label)} — ${c.present} có mặt')">
+                     data-onclick="openEvidence('${c.evidence}','${esc(c.phase_label)} — ${c.present} có mặt')">
                 <figcaption><strong>${esc(c.phase_label)}</strong> · ${esc(c.time || '')}
                     <a class="btn-download" href="${c.evidence}" download>⬇ Tải ảnh</a></figcaption>
             </figure>`;
@@ -3254,7 +3254,7 @@ async function submitProfileForm(event) {
         });
         if (!res.ok) throw new Error(describeApiError(await res.json()));
         const user = await res.json();
-        try { localStorage.setItem('horus_user', JSON.stringify(user)); } catch (e) { /* chế độ riêng tư */ }
+        // không lưu hồ sơ vào localStorage (ZAP: Information in Browser localStorage) — nguồn thật là /auth/me
         applyRole(user);
         setAccountStatus('acc-profile-status', '✓ Đã lưu tên hiển thị', true);
     } catch (e) {
@@ -3339,8 +3339,10 @@ const STATE_CLASS = {
 };
 
 function esc(text) {
-    return String(text == null ? '' : text).replace(/[&<>"]/g, c =>
-        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    // Cả dấu nháy đơn: esc() còn dùng để nhúng tên vào đối số chuỗi của thuộc
+    // tính onclick — thiếu thì tên chứa dấu nháy thoát khỏi chuỗi (DOM XSS, CWE-79)
+    return String(text == null ? '' : text).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
 function fmtTime(iso) {
@@ -3446,7 +3448,7 @@ async function loadTrainingSchedule() {
                     <span class="progress-text">${prog}% · ${conLai}</span>
                 </td>
                 <td><strong>${s.required || 0}</strong></td>
-                <td><button class="btn-event-clip" onclick="openSessionDetail('${s.id}','${s.schedule_id}')">Xem chi tiết</button></td>`;
+                <td><button class="btn-event-clip" data-onclick="openSessionDetail('${s.id}','${s.schedule_id}')">Xem chi tiết</button></td>`;
             tbody.appendChild(tr);
         });
     } catch (e) {
@@ -3459,6 +3461,11 @@ window.loadTrainingSchedule = loadTrainingSchedule;
 
 let sessionDetailId = null;
 let sessionDetailFrom = 'schedule-progress';
+
+// Nút "← Quay lại" ở màn chi tiết lịch (trước đây gọi hàm chưa được định nghĩa)
+function backFromSessionDetail() {
+    switchNavTab(sessionDetailFrom || 'schedule-progress');
+}
 
 async function openSessionDetail(sessionId, scheduleId) {
     sessionDetailId = sessionId || scheduleId;
@@ -3586,7 +3593,7 @@ function renderSessionChecks(checks, sch) {
                 : '<span class="muted">Không vắng ai</span>'}</td>
             <td>${c.evidence_url
                 ? `<img class="evidence-thumb" src="${c.evidence_url}"
-                        onclick="openEvidence('${c.evidence_url}','Điểm danh ${esc(c.phase_label)} — ${c.present} có mặt')"
+                        data-onclick="openEvidence('${c.evidence_url}','Điểm danh ${esc(c.phase_label)} — ${c.present} có mặt')"
                         alt="Ảnh bằng chứng">`
                 : '<span class="muted">Chưa có</span>'}</td>`;
         tbody.appendChild(tr);
@@ -3735,7 +3742,7 @@ function renderSafetyCameraTable(cameras) {
             <td>${cam.safety_state === 'danger'
                     ? `<span class="status-tag status-danger">Cảnh báo${cam.alarm_count > 1 ? ` (${cam.alarm_count})` : ''}</span>`
                     : '<span class="status-tag status-ok">Bình thường</span>'}</td>
-            <td><button class="btn-event-clip" onclick="openSafetyDetail('${cam.id}')">Xem chi tiết</button></td>`;
+            <td><button class="btn-event-clip" data-onclick="openSafetyDetail('${cam.id}')">Xem chi tiết</button></td>`;
         tbody.appendChild(tr);
     });
 }
@@ -3848,11 +3855,11 @@ function renderSafetyLog(events) {
             <td>${esc(zone)}</td>
             <td>${ev.snapshot_url
                 ? `<img class="evidence-thumb" src="${ev.snapshot_url}"
-                        onclick="openEvidence('${ev.snapshot_url}','${esc(ev.message)} — ${esc(when)}')"
+                        data-onclick="openEvidence('${ev.snapshot_url}','${esc(ev.message)} — ${esc(when)}')"
                         alt="Ảnh vi phạm">`
                 : '<span class="muted">—</span>'}</td>
             <td>${ev.clip_url
-                ? `<button class="btn-event-clip" onclick="viewEventClip('${ev.id}')">▶️ Xem clip 10s</button>`
+                ? `<button class="btn-event-clip" data-onclick="viewEventClip('${ev.id}')">▶️ Xem clip 10s</button>`
                 : '<span class="muted">Không có</span>'}</td>
             <td>${esc(ev.acked_by || '—')}
                 ${ev.acked_at ? `<div class="cell-subtext font-mono">${esc(new Date(ev.acked_at).toLocaleString('vi-VN'))}</div>` : ''}</td>`;
@@ -3993,11 +4000,11 @@ async function loadCameras() {
                 <td>${CAMERA_STATUS_TAG[c.status] || c.status}</td>
                 <td class="cam-clock-cell" id="cam-clock-${c.id}">Đang kiểm tra…</td>
                 <td class="row-actions">
-                    <button class="btn-event-clip" onclick="toggleCameraRun('${c.id}', ${running}, '${esc(c.name)}', this)">
+                    <button class="btn-event-clip" data-onclick="toggleCameraRun('${c.id}', ${running}, '${esc(c.name)}', this)">
                         ${running ? '⏹ Dừng' : '▶ Chạy'}</button>
-                    <button class="btn-event-clip" onclick='openCameraStreamModal(${JSON.stringify(c)})'>📺 Xem luồng</button>
-                    <button class="btn-event-clip" onclick='openCameraModal(${JSON.stringify(c)})'>Sửa</button>
-                    <button class="btn-row-danger" onclick="deleteCamera('${c.id}','${esc(c.name)}')">Xoá</button>
+                    <button class="btn-event-clip" data-onclick='openCameraStreamModal(${esc(JSON.stringify(c))})'>📺 Xem luồng</button>
+                    <button class="btn-event-clip" data-onclick='openCameraModal(${esc(JSON.stringify(c))})'>Sửa</button>
+                    <button class="btn-row-danger" data-onclick="deleteCamera('${c.id}','${esc(c.name)}')">Xoá</button>
                 </td>`;
             tbody.appendChild(tr);
             refreshCameraClock(c.id);
@@ -4022,10 +4029,10 @@ async function refreshCameraClock(cameraId) {
         const offset = Math.round(data.offset_s || 0);
         const sign = offset >= 0 ? '+' : '';
         cell.innerHTML = `<span class="cell-subtext">lệch ${sign}${offset}s</span>
-            <button class="btn-event-clip" onclick="syncCameraClock('${cameraId}')">⏱ Đồng bộ giờ</button>`;
+            <button class="btn-event-clip" data-onclick="syncCameraClock('${cameraId}')">⏱ Đồng bộ giờ</button>`;
     } catch (e) {
         cell.innerHTML = `<span class="cell-subtext">Không đọc được giờ camera</span>
-            <button class="btn-event-clip" onclick="syncCameraClock('${cameraId}')">⏱ Đồng bộ giờ</button>`;
+            <button class="btn-event-clip" data-onclick="syncCameraClock('${cameraId}')">⏱ Đồng bộ giờ</button>`;
     }
 }
 window.refreshCameraClock = refreshCameraClock;

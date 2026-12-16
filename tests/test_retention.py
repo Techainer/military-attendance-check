@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 import app.api as api
 from app.retention import cleanup
 from app.storage import write_json_list
@@ -135,7 +136,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
 # ================================================================ masking
 print("\n[2] Che giấu mật khẩu trong API")
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 # Tạo/sửa camera qua API cần phiên QTHT.
 login_as(client)
 

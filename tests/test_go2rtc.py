@@ -16,6 +16,7 @@ import asyncio
 
 import websockets
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 
 import app.api as api
 from app import go2rtc
@@ -30,7 +31,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 # /api/v1/cameras và /go2rtc/* đều cần phiên đăng nhập — đăng nhập một lần,
 # websocket_connect() bên dưới dùng chung cookie jar của client này.
 login_as(client)
@@ -196,7 +197,7 @@ check("credential = base64(HMAC-SHA1(secret, username)) như coturn", cred["cred
 body = client.get("/api/v1/system/config").json()
 check("đã đăng nhập: có TURN kèm mật khẩu tạm",
       any("credential" in s for s in body.get("ice_servers", [])), str(body))
-anon = TestClient(api.app)
+anon = TestClient(api.app, headers=CSRF)
 body = anon.get("/api/v1/system/config").json()
 check("chưa đăng nhập: KHÔNG lộ mật khẩu TURN",
       not any("credential" in s for s in body.get("ice_servers", [])), str(body))

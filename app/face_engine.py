@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import List, Dict, Optional, Tuple
 
 from app import hw
+from app import security
 
 # Mẫu khuôn mặt BỔ SUNG cho mỗi quân nhân (ngoài ảnh đăng ký chính). Ảnh đăng ký
 # là ảnh chụp gần, nét; còn camera giám sát đặt cao cho mặt chỉ vài chục pixel,
@@ -721,7 +722,7 @@ class FaceEngine:
         # Check if military ID already exists
         for idx, person in enumerate(self.registered_faces):
             if person.get("military_id", "").strip().upper() == military_id.strip().upper():
-                avatar_filename = f"{military_id.strip().upper().replace('/', '_')}.jpg"
+                avatar_filename = f"{security.safe_filename(military_id.strip().upper(), 'person')}.jpg"
                 avatar_path = self.avatars_dir / avatar_filename
                 cv2.imwrite(str(avatar_path), cropped_face)
 
@@ -740,7 +741,7 @@ class FaceEngine:
 
         # Generate new registration record
         person_id = f"person_{int(datetime.now().timestamp() * 1000)}"
-        avatar_filename = f"{military_id.strip().upper().replace('/', '_')}_{person_id}.jpg"
+        avatar_filename = f"{security.safe_filename(military_id.strip().upper(), 'person')}_{person_id}.jpg"
         avatar_path = self.avatars_dir / avatar_filename
         cv2.imwrite(str(avatar_path), cropped_face)
 

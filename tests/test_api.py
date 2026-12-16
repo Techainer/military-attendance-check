@@ -10,6 +10,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 from jsonschema import Draft202012Validator
 
 import app.api as api
@@ -25,7 +26,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 # Mọi route (trừ danh sách công khai) giờ cần phiên đăng nhập — đăng nhập một
 # lần đầu bài, TestClient giữ cookie cho các lần gọi sau.
 login_as(client)

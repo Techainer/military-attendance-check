@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 import yaml
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 
 import app.api as api
 import app.video_processor as vp
@@ -27,7 +28,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 # Tạo/sửa vùng giám sát cần phiên QTHT; luồng MJPEG chỉ cần đăng nhập thường.
 login_as(client)
 ZONES = f"/api/v1/cameras/{CAMERA_ID}/zones"

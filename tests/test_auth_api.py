@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 
 import app.auth as auth
 import app.api as api
@@ -25,7 +26,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 
 
 def reset():

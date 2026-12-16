@@ -148,11 +148,20 @@ def _opener(host: str, port: int, user: str, password: str):
     return urllib.request.build_opener(handler)
 
 
+def _safe_fromstring(xml_bytes: bytes):
+    """Phân tích XML do camera trả về. ISAPI không bao giờ có DOCTYPE/ENTITY, nên
+    từ chối hẳn — chặn "billion laughs"/XXE từ thiết bị bị chiếm (CWE-611/776)."""
+    head = xml_bytes[:4096].upper()
+    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+        raise ValueError("XML từ camera có DOCTYPE/ENTITY, từ chối")
+    return ET.fromstring(xml_bytes)  # nosec B314
+
+
 def _parse_time_xml(xml_bytes: bytes) -> dict:
     """``<Time><timeMode>manual</timeMode><localTime>2026-11-11T11:32:14+08:00
     </localTime><timeZone>CST-8:00:00</timeZone></Time>`` -> các trường đã tách.
     """
-    root = ET.fromstring(xml_bytes)
+    root = _safe_fromstring(xml_bytes)
 
     def _find(tag):
         el = root.find(f"isapi:{tag}", _NS)
@@ -252,7 +261,7 @@ def _parse_ntp_xml(xml_bytes: bytes) -> dict:
     <portNo>123</portNo><synchronizeInterval>60</synchronizeInterval>
     </NTPServer></NTPServerList>`` -> các trường đã tách (lấy máy chủ ĐẦU tiên,
     dòng camera dân dụng chỉ có một)."""
-    root = ET.fromstring(xml_bytes)
+    root = _safe_fromstring(xml_bytes)
     node = root.find("isapi:NTPServer", _NS)
     if node is None:
         node = root.find("NTPServer")

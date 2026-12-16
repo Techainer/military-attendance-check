@@ -1036,9 +1036,9 @@ const pendingCard = doc.getElementById('evt-evt_cho_xu_ly');
 check('sự kiện chờ xử lý vẫn hiện', !!pendingCard);
 check('ảnh trong thẻ sự kiện bấm được để phóng to',
     !!pendingCard && !!pendingCard.querySelector('img')
-    && pendingCard.querySelector('img').getAttribute('onclick').includes('openEvidence'),
+    && pendingCard.querySelector('img').getAttribute('data-onclick').includes('openEvidence'),
     pendingCard && pendingCard.querySelector('img')
-        && pendingCard.querySelector('img').getAttribute('onclick'));
+        && pendingCard.querySelector('img').getAttribute('data-onclick'));
 if (pendingCard) pendingCard.remove();
 
 console.log('\n[7g2] Ca đã kết thúc mà không có biên bản');
@@ -1253,7 +1253,7 @@ if (dotRow) {
         [...doc.querySelectorAll('#sch-weekdays input')].map(i => i.checked).join(',') === 'false,true,false,true,false,false,false',
         [...doc.querySelectorAll('#sch-weekdays input')].map(i => i.checked).join(','));
     window.closeScheduleModal();
-    const id = dotRow.querySelector('.icon-btn-edit').getAttribute('onclick').match(/'([^']+)'/)[1];
+    const id = dotRow.querySelector('.icon-btn-edit').getAttribute('data-onclick').match(/'([^']+)'/)[1];
     await jarFetch(BASE + '/api/v1/schedules/' + id, { method: 'DELETE' });
 }
 

@@ -98,7 +98,8 @@ def hardware_signature() -> str:
     nv = _nvidia_gpu_names()
     igpu = _intel_gpu_names()
     payload = json.dumps([model, cores, nv, igpu])
-    return hashlib.sha1(payload.encode()).hexdigest()[:12]
+    # nosemgrep (khoá cache phần cứng, không phải mật mã)
+    return hashlib.sha1(payload.encode(), usedforsecurity=False).hexdigest()[:12]  # nosemgrep
 
 
 def _torch_cuda_available() -> bool:

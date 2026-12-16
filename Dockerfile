@@ -59,7 +59,9 @@ RUN if [ "$TORCH_VARIANT" = "cpu" ]; then \
 FROM python:3.10-slim
 # libgl1, libglib2.0-0: opencv-python; fonts-dejavu-core: chữ tiếng Việt vẽ lên ảnh;
 # ffmpeg: dựng clip H.264 cho sự kiện (app/events.py)
+# apt-get upgrade: vá các lỗ hổng HĐH đã có bản sửa (openssl, libc, zlib...) từ lúc image nền python:3.10-slim được dựng
 RUN apt-get update \
+ && apt-get -y upgrade \
  && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 fonts-dejavu-core ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 

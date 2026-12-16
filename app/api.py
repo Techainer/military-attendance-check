@@ -4,6 +4,8 @@ from fastapi import (FastAPI, WebSocket, UploadFile, File, Form, WebSocketDiscon
                     BackgroundTasks, HTTPException, Query, Request, Response, Depends)
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 import asyncio
 import shutil
 import time
@@ -31,6 +33,7 @@ from app.attendance import (STATE_LABELS, AttendanceManager, normalize_schedule,
 from app.events import CAMERA_ID, CAMERA_NAME, EventStore
 from app.safety import RULE_ATTENDANCE, ZoneStore
 from app import auth
+from app import security
 from app.schemas import (AckInput, CameraInput, CameraPatch, LoginInput,
                          PasswordChangeInput, ProfilePatch, ScheduleInput,
                          SchedulePatch, ZoneInput, ZonePatch)
@@ -39,7 +42,11 @@ from app import retention
 
 
 # Initialize FastAPI app
-app = FastAPI(title="HORUS AI - Military Attendance & Face ID")
+# /docs, /redoc nạp Swagger UI/ReDoc từ CDN (LAN không có Internet → trang trắng, lại vi phạm CSP
+# "không tài nguyên ngoài"): tắt mặc định, bật lại bằng HORUS_DOCS=1 trên máy dev.
+_DOCS = os.environ.get("HORUS_DOCS", "0").strip().lower() in ("1", "true", "yes")
+app = FastAPI(title="HORUS AI - Military Attendance & Face ID",
+              docs_url="/docs" if _DOCS else None, redoc_url="/redoc" if _DOCS else None)
 
 # Reference to retention task for lifecycle management
 _retention_task: Optional[asyncio.Task] = None
@@ -131,6 +138,42 @@ async def require_session(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def csrf_guard(request: Request, call_next):
+    """Chống CSRF cho mọi request thay đổi dữ liệu (xem app/security.py)."""
+    reason = security.csrf_violation(request.method, request.headers)
+    if reason:
+        return JSONResponse({"detail": reason}, status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Header an toàn trên MỌI phản hồi (kể cả 401/403/500 và file tĩnh).
+    Là middleware ngoài cùng nên cổng 8199 truy cập thẳng cũng có đủ."""
+    response = await call_next(request)
+    security.apply_security_headers(response.headers, request.url.path, security.is_https(request))
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """Lỗi không lường trước: ghi log phía máy chủ, trả thông báo chung —
+    không lộ stack trace, đường dẫn, địa chỉ camera cho client."""
+    print(f"[ERROR] {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
+    response = JSONResponse({"detail": "Lỗi nội bộ máy chủ"}, status_code=500)
+    # ServerErrorMiddleware nằm ngoài mọi middleware của app → tự gắn header ở đây
+    security.apply_security_headers(response.headers, request.url.path, security.is_https(request))
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    """422 không dội lại dữ liệu người gửi (có thể chứa mật khẩu)."""
+    return JSONResponse({"detail": security.sanitize_validation_errors(exc.errors())},
+                        status_code=422)
+
+
 def require_qtht(request: Request) -> Optional[dict]:
     """Depends cho route chỉ QTHT được gọi: tạo/sửa/xoá camera, vùng, thời
     khoá biểu, Face ID, bật/tắt camera, điểm danh thủ công...
@@ -153,10 +196,9 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
     """Secure khi request tới qua https. Sau Cloudflare tunnel TLS được dỡ ở
     tunnel, tới FastAPI chỉ còn HTTP thường — phải đọc X-Forwarded-Proto mới
     biết trình duyệt thật sự nói chuyện qua https hay không."""
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
     response.set_cookie(
-        auth.SESSION_COOKIE, token, httponly=True, samesite="lax",
-        secure=(proto == "https"), max_age=int(auth.SESSION_HOURS * 3600), path="/",
+        auth.SESSION_COOKIE, token, httponly=True, samesite="strict",
+        secure=security.is_https(request), max_age=int(auth.SESSION_HOURS * 3600), path="/",
     )
 
 
@@ -427,7 +469,7 @@ def _asset_version() -> str:
         for name in ("app.js", "style.css")
         if (static_path / name).exists()
     )
-    return hashlib.md5(stamp.encode()).hexdigest()[:8]
+    return hashlib.sha256(stamp.encode()).hexdigest()[:8]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -506,8 +548,12 @@ async def register_face(
             "message": f"Đăng ký Face ID thành công cho {rank} {name} ({military_id})",
             "data": face_engine.public_view(registered_person)
         }
-    except Exception as e:
+    except ValueError as e:
+        # ValueError do face_engine tự ném với thông điệp cho người dùng (không có ảnh mặt...)
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        print(f"[register_face] {type(e).__name__}: {e}")
+        raise HTTPException(status_code=400, detail="Không đăng ký được Face ID")
 
 
 # ---- Mẫu khuôn mặt bổ sung (từ camera / ảnh thêm) ----
@@ -523,7 +569,7 @@ async def list_unknown_faces(_qtht=Depends(require_qtht)):
 
 
 @app.get("/api/faces/unknown/{uid}/image")
-async def unknown_face_image(uid: str, i: int = 0, _qtht=Depends(require_qtht)):
+async def unknown_face_image(uid: str, i: int = Query(0, ge=0, le=1000), _qtht=Depends(require_qtht)):
     item = face_engine.unknown_log.get(uid)
     if item is None or not item.get("samples"):
         raise HTTPException(status_code=404, detail="Không còn ảnh khuôn mặt này")
@@ -699,7 +745,8 @@ async def save_zone_rules(config: dict, _qtht=Depends(require_qtht)):
             "data": zone_store.to_legacy()
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Lỗi khi lưu cấu hình: {str(e)}")
+        print(f"[zones] lỗi lưu cấu hình: {type(e).__name__}: {e}")
+        raise HTTPException(status_code=500, detail="Lỗi khi lưu cấu hình")
 
 
 @app.get("/api/snapshot")
@@ -744,7 +791,7 @@ async def get_current_snapshot():
 
 
 @app.get("/api/events/clip")
-async def get_event_clip(clip_id: Optional[str] = None):
+async def get_event_clip(clip_id: Optional[str] = Query(None, max_length=100)):
     """Đoạn phát lại của một sự kiện. Bộ đệm nay theo từng camera.
 
     Bộ đệm giờ giữ JPEG bytes (không phải base64) ở độ phân giải luồng — nhẹ
@@ -810,9 +857,11 @@ async def delete_schedule(sch_id: str, _qtht=Depends(require_qtht)):
 
 
 @app.get("/api/attendance-logs")
-async def get_attendance_logs(unit: Optional[str] = None, shift: Optional[str] = None,
-                              date_from: Optional[str] = None, date_to: Optional[str] = None,
-                              q: Optional[str] = None):
+async def get_attendance_logs(unit: Optional[str] = Query(None, max_length=100),
+                              shift: Optional[str] = Query(None, max_length=60),
+                              date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                              date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                              q: Optional[str] = Query(None, max_length=200)):
     """Lịch sử điểm danh, ghép thêm thông tin bài học lấy từ thời khoá biểu.
 
     Biên bản chỉ lưu những gì lõi AI cần. Tên bài, giáo viên, loại huấn luyện
@@ -882,7 +931,8 @@ def _enrich_attendance_table_military_id(logs: List[dict]) -> None:
 # ----------------- Roll-call (Điểm danh) Endpoints -----------------
 
 @app.post("/api/attendance/start")
-async def start_attendance(schedule_id: Optional[str] = None, window_mins: Optional[int] = None,
+async def start_attendance(schedule_id: Optional[str] = Query(None, max_length=100),
+                           window_mins: Optional[int] = Query(None, ge=1, le=1440),
                            _qtht=Depends(require_qtht)):
     """Mở phiên điểm danh ngay lập tức, không chờ tới giờ ca."""
     now = clock.now()
@@ -930,8 +980,8 @@ async def attendance_status():
 @app.post("/api/start")
 async def start_processing(
     background_tasks: BackgroundTasks,
-    mode: str = "video",
-    rtsp_url: Optional[str] = None,
+    mode: str = Query("video", pattern="^(video|rtsp)$"),
+    rtsp_url: Optional[str] = Query(None, max_length=2000),
     _qtht=Depends(require_qtht),
 ):
     """Route cũ: bật camera mặc định bằng nguồn vừa tải lên hoặc URL RTSP."""
@@ -940,6 +990,9 @@ async def start_processing(
     if mode == "rtsp":
         if not rtsp_url:
             return {"status": "error", "message": "RTSP URL is required"}
+        reason = security.validate_source_uri(rtsp_url, "rtsp")  # SSRF / exec: (CWE-918)
+        if reason:
+            raise HTTPException(status_code=422, detail=f"rtsp_url: {reason}")
         current_video_path = rtsp_url
     else:
         if current_video_path is None:
@@ -965,7 +1018,7 @@ async def start_processing(
         "status": "success",
         "message": "Processing started in background",
         "mode": mode,
-        "video_path": current_video_path
+        "video_path": mask_credentials(current_video_path)
     }
 
 
@@ -987,7 +1040,8 @@ async def upload_video(file: UploadFile = File(...), _qtht=Depends(require_qtht)
     uploads_dir = Path("uploads")
     uploads_dir.mkdir(exist_ok=True)
 
-    filepath = uploads_dir / file.filename
+    # Tên tệp do client gửi: bỏ thư mục/ký tự lạ (chống path traversal, CWE-22)
+    filepath = security.resolve_within(uploads_dir, security.safe_filename(file.filename, "video.mp4"))
 
     with open(filepath, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
@@ -999,7 +1053,7 @@ async def upload_video(file: UploadFile = File(...), _qtht=Depends(require_qtht)
         "status": "success",
         "message": "Video uploaded successfully",
         "video_path": str(filepath),
-        "filename": file.filename
+        "filename": filepath.name
     }
 
 
@@ -1016,7 +1070,13 @@ async def upload_chunk(
     """Handle chunked file upload for large video files."""
     global current_video_path
 
-    temp_dir = Path("uploads/temp") / upload_id
+    # upload_id/filename do client gửi → không được dùng thẳng làm đường dẫn (CWE-22)
+    if not security.is_safe_id(upload_id):
+        raise HTTPException(status_code=400, detail="upload_id không hợp lệ")
+    if not (0 <= chunk_index < 100_000 and 1 <= total_chunks <= 100_000):
+        raise HTTPException(status_code=400, detail="chunk_index/total_chunks ngoài phạm vi")
+    filename = security.safe_filename(filename, "video.mp4")
+    temp_dir = security.resolve_within(Path("uploads/temp"), upload_id)
     temp_dir.mkdir(parents=True, exist_ok=True)
 
     chunk_path = temp_dir / f"chunk_{chunk_index}"
@@ -1029,7 +1089,7 @@ async def upload_chunk(
     if received_chunks == total_chunks:
         uploads_dir = Path("uploads")
         uploads_dir.mkdir(exist_ok=True)
-        final_path = uploads_dir / filename
+        final_path = security.resolve_within(uploads_dir, filename)
         
         with open(final_path, "wb") as final_file:
             for i in range(total_chunks):
@@ -1066,7 +1126,7 @@ async def upload_chunk(
 
 
 @app.post("/api/set-baseline")
-async def set_baseline(count: int, _qtht=Depends(require_qtht)):
+async def set_baseline(count: int = Query(..., ge=0, le=100_000), _qtht=Depends(require_qtht)):
     """Set the expected baseline count."""
     runtime = _first_runtime()
     if runtime is None:
@@ -1105,7 +1165,7 @@ async def get_status():
 
 
 @app.get("/api/alerts")
-async def get_alerts(limit: int = 50):
+async def get_alerts(limit: int = Query(50, ge=1, le=1000)):
     """Get alert history."""
     runtime = _first_runtime()
     alerts = runtime.monitor.get_recent_alerts(limit) if runtime else []
@@ -1125,8 +1185,8 @@ async def websocket_endpoint(websocket: WebSocket):
     ``websocket`` — phải tự kiểm cookie ở đây, đọc từ handshake qua
     ``websocket.cookies`` (Starlette tự tách từ header ``Cookie``).
     """
-    if auth.AUTH_REQUIRED and auth.verify_session_token(
-            websocket.cookies.get(auth.SESSION_COOKIE)) is None:
+    if not security.websocket_origin_ok(websocket) or (auth.AUTH_REQUIRED and auth.verify_session_token(
+            websocket.cookies.get(auth.SESSION_COOKIE)) is None):
         await websocket.close(code=1008)
         return
 
@@ -1208,15 +1268,15 @@ def _find_schedule(schedule_id: str) -> Optional[dict]:
 async def v1_list_events(
     type: Optional[str] = Query(None, description="Lọc nhiều loại, ngăn cách bởi dấu phẩy"),
     acked: Optional[bool] = None,
-    session_id: Optional[str] = None,
-    camera_id: Optional[str] = None,
-    occurred_from: Optional[str] = None,
-    occurred_to: Optional[str] = None,
-    date_from: Optional[str] = Query(None, description="YYYY-MM-DD, so theo giờ hệ thống, bao gồm cả ngày"),
-    date_to: Optional[str] = Query(None, description="YYYY-MM-DD, so theo giờ hệ thống, bao gồm cả ngày"),
+    session_id: Optional[str] = Query(None, max_length=100),
+    camera_id: Optional[str] = Query(None, max_length=100),
+    occurred_from: Optional[str] = Query(None, max_length=40),
+    occurred_to: Optional[str] = Query(None, max_length=40),
+    date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD, so theo giờ hệ thống, bao gồm cả ngày"),
+    date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD, so theo giờ hệ thống, bao gồm cả ngày"),
     zone_rule: Optional[str] = Query(None, description="restricted_area (vùng cấm) | crossing_line (vạch an toàn)"),
-    page: int = 1,
-    page_size: int = 50,
+    page: int = Query(1, ge=1, le=1_000_000),
+    page_size: int = Query(50, ge=1, le=500),
 ):
     """Lịch sử sự kiện, cũng là nguồn cho thư viện ảnh vi phạm an toàn.
 
@@ -1238,8 +1298,8 @@ async def v1_list_events(
 
 
 @app.get("/api/v1/events/stream")
-async def v1_stream_events(type: Optional[str] = None, camera_id: Optional[str] = None,
-                           since_event_id: Optional[str] = None):
+async def v1_stream_events(type: Optional[str] = Query(None, max_length=200), camera_id: Optional[str] = Query(None, max_length=100),
+                           since_event_id: Optional[str] = Query(None, max_length=100)):
     """Kênh sự kiện thời gian thực (SSE). Không chứa khung hình.
 
     ``since_event_id``: phát lại các sự kiện phát sinh sau mốc đó trước khi
@@ -1309,7 +1369,7 @@ def _event_clip_pending(event: dict) -> bool:
 
 
 @app.get("/api/v1/events/{event_id}/clip")
-async def v1_event_clip(event_id: str, download: int = 0):
+async def v1_event_clip(event_id: str, download: int = Query(0, ge=0, le=1)):
     """Đoạn video ~10 giây quanh thời điểm sự kiện.
 
     File được ghi ngay lúc sự kiện xảy ra nên phải xét đĩa TRƯỚC bộ đệm: bộ đệm
@@ -1317,6 +1377,8 @@ async def v1_event_clip(event_id: str, download: int = 0):
     """
     from app.video_processor import latest_event_clips
 
+    if not security.is_safe_id(event_id):
+        raise HTTPException(status_code=404, detail="Sự kiện không có đoạn ghi kèm")
     clip_file = event_snapshots_path / f"{event_id}.mp4"
     if not clip_file.exists():
         # Sự kiện cũ chưa kịp ghi ra file: còn trong bộ đệm thì dựng nốt
@@ -1336,8 +1398,8 @@ async def v1_event_clip(event_id: str, download: int = 0):
 
 
 @app.get("/api/v1/sessions/{session_id}/attendance")
-async def v1_session_attendance(session_id: str, violation: Optional[str] = None,
-                                q: Optional[str] = None):
+async def v1_session_attendance(session_id: str, violation: Optional[str] = Query(None, max_length=40),
+                                q: Optional[str] = Query(None, max_length=200)):
     """Trạng thái tham gia của từng quân nhân: đi chậm / về sớm / không tham gia.
 
     Nhận cả id biên bản lẫn id ca. Buổi đang diễn ra thì tính trực tiếp từ dấu
@@ -1393,7 +1455,7 @@ def _schedule_of_camera(camera_id: str, rows: List[dict]) -> dict:
 
 
 @app.get("/api/v1/summary/safety")
-async def v1_safety_summary(date: Optional[str] = None):
+async def v1_safety_summary(date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
     """Dashboard an toàn: trạng thái chung, cảnh báo đang chờ, thư viện ảnh vi phạm.
 
     ``date`` dạng YYYY-MM-DD; bỏ trống thì lấy toàn bộ lịch sử gần đây.
@@ -1509,13 +1571,13 @@ def _state_on_day(row: dict, day: str, today: str) -> tuple:
 
 
 @app.get("/api/v1/summary/training")
-async def v1_training_summary(training_type: Optional[str] = None,
-                              date: Optional[str] = None,
-                              date_from: Optional[str] = None,
-                              date_to: Optional[str] = None,
-                              shift: Optional[str] = None,
-                              state: Optional[str] = None,
-                              q: Optional[str] = None):
+async def v1_training_summary(training_type: Optional[str] = Query(None, max_length=40),
+                              date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                              date_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                              date_to: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                              shift: Optional[str] = Query(None, max_length=60),
+                              state: Optional[str] = Query(None, max_length=40),
+                              q: Optional[str] = Query(None, max_length=200)):
     """Tổng hợp lịch và tiến độ huấn luyện: chỉ số nhanh + danh sách buổi.
 
     ``training_type`` tách đào tạo và chiến đấu; bỏ trống thì lấy cả hai.
@@ -1721,7 +1783,7 @@ MJPEG_KEEPALIVE_S = 5.0
 
 
 @app.get("/api/v1/cameras/{camera_id}/stream.mjpg")
-async def v1_camera_stream(camera_id: str, overlay: int = 1, fps: Optional[int] = None):
+async def v1_camera_stream(camera_id: str, overlay: int = Query(1, ge=0, le=1), fps: Optional[int] = Query(None, ge=1, le=60)):
     """Luồng hình trực tiếp dạng MJPEG, dùng thẳng trong thẻ <img>.
 
     Không cần WebSocket, không cần canvas, trình duyệt tự nối lại khi đứt.
@@ -1802,7 +1864,7 @@ async def v1_camera_detections(camera_id: str):
 
 
 @app.get("/api/v1/detections/stream")
-async def v1_detections_multi(cameras: str):
+async def v1_detections_multi(cameras: str = Query(..., max_length=4000)):
     """Gộp kết quả AI của NHIỀU camera vào MỘT kết nối SSE (?cameras=a,b,c).
 
     Trình duyệt giới hạn ~6 kết nối HTTP/1.1 mỗi origin; lưới nhiều camera mà
@@ -1840,7 +1902,7 @@ async def v1_detections_multi(cameras: str):
 
 
 @app.get("/api/v1/cameras/{camera_id}/snapshot")
-async def v1_camera_snapshot(camera_id: str, overlay: int = 0, download: int = 0):
+async def v1_camera_snapshot(camera_id: str, overlay: int = Query(0, ge=0, le=1), download: int = Query(0, ge=0, le=1)):
     """Ảnh tĩnh khung hình hiện tại: nền để vẽ vùng, và nút chụp nhanh."""
     _camera_or_404(camera_id)
 
@@ -1929,7 +1991,7 @@ def _camera_or_404(camera_id: str) -> tuple:
 
 
 @app.get("/api/v1/cameras")
-async def v1_list_cameras(area_name: Optional[str] = None, status: Optional[str] = None):
+async def v1_list_cameras(area_name: Optional[str] = Query(None, max_length=120), status: Optional[str] = Query(None, max_length=40)):
     """Danh sách camera của service."""
     items = [_camera_out(c) for c in _load_cameras()]
     if area_name:
@@ -2010,7 +2072,8 @@ async def v1_camera_clock(camera_id: str, _qtht=Depends(require_qtht)):
     try:
         result = await asyncio.to_thread(camera_clock.read, cameras[index])
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Không đọc được giờ camera: {e}")
+        print(f"[clock] {camera_id}: {mask_credentials(e)}")
+        raise HTTPException(status_code=502, detail="Không đọc được giờ camera (xem log máy chủ)")
     cached = camera_clock.offset_for(camera_id)
     result["synced_at"] = cached.get("synced_at") if cached else None
     return result
@@ -2024,7 +2087,8 @@ async def v1_camera_clock_sync(camera_id: str, _qtht=Depends(require_qtht)):
     try:
         result = await asyncio.to_thread(camera_clock.sync, cameras[index], str(data_path))
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Không đồng bộ được giờ camera: {e}")
+        print(f"[clock] {camera_id}: {mask_credentials(e)}")
+        raise HTTPException(status_code=502, detail="Không đồng bộ được giờ camera (xem log máy chủ)")
     result["synced_at"] = clock.iso()
     result["sync_ok"] = result.get("offset_s") is not None and abs(result["offset_s"]) <= camera_clock.DRIFT_THRESHOLD_S
     camera_clock.record_offset(camera_id, result)
@@ -2050,8 +2114,11 @@ async def v1_start_camera(camera_id: str, background_tasks: BackgroundTasks,
     source = camera.get("source_uri") or ""
     if not source:
         raise HTTPException(status_code=422, detail="Camera chưa khai nguồn (source_uri)")
+    if "://" not in source and not security.local_media_allowed(source):
+        raise HTTPException(status_code=422, detail="Nguồn video phải nằm trong thư mục uploads/ "
+                            "(hoặc thư mục khai trong HORUS_MEDIA_DIRS)")
     if "://" not in source and not os.path.exists(source):
-        raise HTTPException(status_code=422, detail=f"Không tìm thấy nguồn video: {source}")
+        raise HTTPException(status_code=422, detail="Không tìm thấy nguồn video")
 
     # Thử kết nối trước khi nhận việc. Trước đây route trả 202 rồi luồng nền chết
     # âm thầm: thông báo lỗi chỉ đi qua WebSocket mà giao diện không hề mở, nên
@@ -2091,7 +2158,8 @@ async def v1_stop_camera(camera_id: str, _qtht=Depends(require_qtht)):
 
 
 @app.get("/api/v1/schedules")
-async def v1_list_schedules(training_type: Optional[str] = None, unit: Optional[str] = None,
+async def v1_list_schedules(training_type: Optional[str] = Query(None, max_length=40),
+                            unit: Optional[str] = Query(None, max_length=100),
                             enabled: Optional[bool] = None):
     """Thời khoá biểu kèm trạng thái vận hành hiện tại của từng ca."""
     rows = schedules_view.schedules_with_state(clock.now())
@@ -2206,7 +2274,7 @@ async def v1_login(body: LoginInput, request: Request, response: Response):
 @app.post("/api/v1/auth/logout")
 async def v1_logout(response: Response):
     """Xoá phiên đăng nhập hiện tại."""
-    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    response.delete_cookie(auth.SESSION_COOKIE, path="/", httponly=True, samesite="strict")
     return {"status": "success", "message": "Đã đăng xuất"}
 
 

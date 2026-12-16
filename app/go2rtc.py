@@ -36,6 +36,7 @@ import websockets
 from websockets.exceptions import ConnectionClosed
 
 from app import auth
+from app import security
 
 # Tắt được bằng GO2RTC_ENABLED=0 để quay về MJPEG hoàn toàn (máy không chạy
 # được go2rtc, hoặc đang gỡ lỗi).
@@ -112,7 +113,7 @@ def _put_stream(name: str, srcs: List[str]) -> Optional[str]:
     url = f"{GO2RTC_URL}/api/streams?{urllib.parse.urlencode(query)}"
     req = urllib.request.Request(url, method="PUT")
     try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:  # nosec B310 nosemgrep: URL gốc là hằng GO2RTC_URL (cấu hình), không từ client
             resp.read()
         return None
     except urllib.error.HTTPError as e:
@@ -133,7 +134,7 @@ def _delete_stream(name: str) -> None:
     url = f"{GO2RTC_URL}/api/streams?{urllib.parse.urlencode({'src': name})}"
     req = urllib.request.Request(url, method="DELETE")
     try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:  # nosec B310 nosemgrep: URL gốc là hằng GO2RTC_URL (cấu hình), không từ client
             resp.read()
     except Exception as e:
         # Xoá là dọn dẹp best-effort: camera đã xoá khỏi hồ sơ rồi, go2rtc còn
@@ -228,7 +229,7 @@ def _streams_missing(cameras: List[dict]) -> bool:
     """True nếu go2rtc đang thiếu luồng chính của một camera có khai nguồn
     (go2rtc vừa khởi động lại / crash → mất hết stream đã PUT)."""
     try:
-        with urllib.request.urlopen(f"{GO2RTC_URL}/api/streams", timeout=_HTTP_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(f"{GO2RTC_URL}/api/streams", timeout=_HTTP_TIMEOUT_S) as resp:  # nosec B310 nosemgrep: URL gốc là hằng GO2RTC_URL (cấu hình), không từ client
             have = json.loads(resp.read() or b"{}")
     except Exception:
         return False  # go2rtc chưa lên: để vòng sau
@@ -276,8 +277,8 @@ async def proxy_ws(websocket: WebSocket) -> None:
     ``websocket.cookies``. Thiếu cookie/hết hạn thì đóng trước khi accept,
     không để lộ stream camera cho người chưa đăng nhập.
     """
-    if auth.AUTH_REQUIRED and auth.verify_session_token(
-            websocket.cookies.get(auth.SESSION_COOKIE)) is None:
+    if not security.websocket_origin_ok(websocket) or (auth.AUTH_REQUIRED and auth.verify_session_token(
+            websocket.cookies.get(auth.SESSION_COOKIE)) is None):
         await websocket.close(code=1008)
         return
 
@@ -338,12 +339,13 @@ def _forward_http(method: str, url: str, body: bytes, content_type: Optional[str
     if content_type:
         req.add_header("Content-Type", content_type)
     try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT_S) as resp:  # nosec B310 nosemgrep: URL gốc là hằng GO2RTC_URL (cấu hình), không từ client
             return resp.status, resp.read(), resp.headers.get("Content-Type", "application/json")
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers.get("Content-Type", "application/json")
     except Exception as e:
-        return 502, json.dumps({"error": str(e)}).encode(), "application/json"
+        print(f"[go2rtc] proxy HTTP lỗi: {type(e).__name__}")
+        return 502, json.dumps({"error": "go2rtc không phản hồi"}).encode(), "application/json"
 
 
 @router.get("/api")

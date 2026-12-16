@@ -10,6 +10,9 @@ glob sẽ cố chạy nó như một bài kiểm độc lập.
 
 import os
 
+# Mọi request thay đổi dữ liệu phải có header này (chống CSRF, app/security.py)
+CSRF = {"X-Requested-With": "XMLHttpRequest"}
+
 
 def login_as(client, username="qtht", password=None):
     """Đăng nhập qua API thật (không đi tắt), trả về hồ sơ người dùng.

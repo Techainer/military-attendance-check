@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import yaml
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 
 import app.api as api
 from auth_helper import login_as
@@ -26,7 +27,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, headers=CSRF)
 # Mọi route (trừ danh sách công khai) cần phiên — đăng nhập làm qtht để chạy
 # được hết thao tác tạo/sửa/xoá trong bài này.
 login_as(client)
@@ -262,7 +263,7 @@ check("tên tài khoản không phân biệt hoa thường và khoảng trắng 
 r = client.get("/api/v1/cameras")
 check("đã đăng nhập (cbqh) thì đọc camera được", r.status_code == 200, str(r.status_code))
 
-r_anon = TestClient(api.app).get("/api/v1/cameras")
+r_anon = TestClient(api.app, headers=CSRF).get("/api/v1/cameras")
 check("chưa đăng nhập thì bị chặn -> 401", r_anon.status_code == 401, str(r_anon.status_code))
 
 # Các đoạn phía dưới cần tạo/sửa camera, ca, vùng -> trả phiên về QTHT.
@@ -274,7 +275,7 @@ r = client.get("/")
 check("trang chính trả HTML", r.headers["content-type"].startswith("text/html"),
       r.headers.get("content-type", ""))
 check("trang chính cấm đệm, buộc hỏi lại máy chủ",
-      "no-cache" in r.headers.get("cache-control", ""),
+      any(x in r.headers.get("cache-control", "") for x in ("no-cache", "no-store")),
       r.headers.get("cache-control", "(không có)"))
 
 r_js = client.get("/static/app.js")

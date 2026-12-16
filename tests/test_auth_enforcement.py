@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 from starlette.websockets import WebSocketDisconnect
 
 import app.api as api
@@ -57,7 +58,7 @@ auth._failed_attempts.clear()
 # ================================================================ [1] Route công khai
 print("\n[1] Route công khai vẫn vào được khi chưa đăng nhập")
 
-anon = TestClient(api.app)
+anon = TestClient(api.app, headers=CSRF)
 
 r = anon.get("/")
 check("GET / -> 200", r.status_code == 200, str(r.status_code))
@@ -87,7 +88,7 @@ check("POST /api/v1/auth/login (sai mật khẩu) vẫn chạy tới nơi -> 401
 # ================================================================ [2] Chặn người chưa đăng nhập
 print("\n[2] Chưa đăng nhập thì bị chặn ở mọi nhóm route")
 
-anon2 = TestClient(api.app)  # client mới, không dính cookie login sai ở trên
+anon2 = TestClient(api.app, headers=CSRF)  # client mới, không dính cookie login sai ở trên
 
 PROTECTED_GET = [
     "/api/v1/cameras",
@@ -125,7 +126,7 @@ except WebSocketDisconnect as e:
 # ================================================================ [3] cbqh bị chặn ở route QTHT-only
 print("\n[3] cbqh đăng nhập được, nhưng không gọi được API chỉ dành cho QTHT")
 
-cbqh_client = TestClient(api.app)
+cbqh_client = TestClient(api.app, headers=CSRF)
 profile = login_as(cbqh_client, "cbqh")
 check("cbqh đăng nhập -> vai trò cbqh", profile["role"] == "cbqh", str(profile))
 
@@ -164,7 +165,7 @@ check("cbqh ack sự kiện -> 200 (ack không phải QTHT-only)", r.status_code
 # ================================================================ [4] qtht gọi được
 print("\n[4] qtht gọi được các API chỉ dành cho QTHT")
 
-qtht_client = TestClient(api.app)
+qtht_client = TestClient(api.app, headers=CSRF)
 profile = login_as(qtht_client, "qtht")
 check("qtht đăng nhập -> vai trò qtht", profile["role"] == "qtht", str(profile))
 
@@ -181,7 +182,7 @@ if new_cam_id:
 # ================================================================ [5] Đăng xuất
 print("\n[5] Đăng xuất xoá phiên")
 
-logout_client = TestClient(api.app)
+logout_client = TestClient(api.app, headers=CSRF)
 login_as(logout_client, "cbqh")
 r = logout_client.get("/api/v1/auth/me")
 check("trước logout: /auth/me -> 200", r.status_code == 200, str(r.status_code))
@@ -199,7 +200,7 @@ check("sau logout: route bảo vệ -> 401", r.status_code == 401, str(r.status_
 # ================================================================ [6] Đổi mật khẩu vô hiệu phiên cũ
 print("\n[6] Đổi mật khẩu làm phiên cũ hết hiệu lực, phiên vừa cấp lại vẫn dùng được")
 
-pw_client = TestClient(api.app)
+pw_client = TestClient(api.app, headers=CSRF)
 login_as(pw_client, "cbqh")
 old_cookie = pw_client.cookies.get(auth.SESSION_COOKIE)
 check("lấy được cookie phiên cũ", bool(old_cookie))
@@ -208,7 +209,7 @@ r = pw_client.post("/api/v1/auth/password", json={
     "username": "cbqh", "old_password": "cbqh@2026", "new_password": "doi-mat-khau-moi-1"})
 check("đổi mật khẩu -> 200", r.status_code == 200, r.text[:200])
 
-stale_client = TestClient(api.app)
+stale_client = TestClient(api.app, headers=CSRF)
 stale_client.cookies.set(auth.SESSION_COOKIE, old_cookie)
 r = stale_client.get("/api/v1/auth/me")
 check("cookie cũ (trước khi đổi mật khẩu) bị từ chối -> 401", r.status_code == 401, str(r.status_code))
@@ -228,7 +229,7 @@ check("trả lại mật khẩu (khác bản gốc do ràng buộc độ dài) -
 print("\n[7] Token hết hạn bị từ chối")
 
 expired = auth.create_session_token("cbqh", "cbqh", auth.token_version_of("cbqh"), hours=-1)
-expired_client = TestClient(api.app)
+expired_client = TestClient(api.app, headers=CSRF)
 expired_client.cookies.set(auth.SESSION_COOKIE, expired)
 r = expired_client.get("/api/v1/auth/me")
 check("token hết hạn -> 401", r.status_code == 401, str(r.status_code))
@@ -241,16 +242,16 @@ valid = auth.create_session_token("qtht", "qtht", auth.token_version_of("qtht"))
 payload_b64, _, sig = valid.rpartition(".")
 
 tampered_sig = payload_b64 + "." + ("0" if sig[0] != "0" else "1") + sig[1:]
-t1 = TestClient(api.app)
+t1 = TestClient(api.app, headers=CSRF)
 t1.cookies.set(auth.SESSION_COOKIE, tampered_sig)
 check("chữ ký bị sửa -> 401", t1.get("/api/v1/auth/me").status_code == 401)
 
 tampered_payload = payload_b64 + "x." + sig
-t2 = TestClient(api.app)
+t2 = TestClient(api.app, headers=CSRF)
 t2.cookies.set(auth.SESSION_COOKIE, tampered_payload)
 check("payload bị sửa -> 401", t2.get("/api/v1/auth/me").status_code == 401)
 
-garbage = TestClient(api.app)
+garbage = TestClient(api.app, headers=CSRF)
 garbage.cookies.set(auth.SESSION_COOKIE, "khong-phai-token-hop-le")
 check("cookie rác không đúng khuôn dạng -> 401", garbage.get("/api/v1/auth/me").status_code == 401)
 
@@ -259,7 +260,7 @@ check("cookie rác không đúng khuôn dạng -> 401", garbage.get("/api/v1/aut
 print("\n[9] Chặn dò mật khẩu: quá 10 lần sai trong 10 phút -> 429")
 
 auth._failed_attempts.clear()
-rl_client = TestClient(api.app)
+rl_client = TestClient(api.app, headers=CSRF)
 target_user = "khong-ton-tai-rate-limit"
 
 last_status = None
@@ -286,7 +287,7 @@ print("\n[10] AUTH_REQUIRED=0 tắt hẳn kiểm phiên (chỉ cho máy phát tr
 old_auth_required = auth.AUTH_REQUIRED
 auth.AUTH_REQUIRED = False
 try:
-    dev_client = TestClient(api.app)
+    dev_client = TestClient(api.app, headers=CSRF)
     r = dev_client.get("/api/v1/cameras")
     check("AUTH_REQUIRED=0: route bảo vệ gọi được không cần đăng nhập",
           r.status_code == 200, str(r.status_code))

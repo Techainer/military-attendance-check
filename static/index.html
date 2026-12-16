@@ -4,23 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HORUS AI WEB - V1.0 · MILITARY EDITION</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/fonts.css">
     <link rel="stylesheet" href="/static/style.css?v=a739b3b9">
 </head>
 <body>
     <!-- Cảnh báo vi phạm an toàn: bám đỉnh màn hình, nổi trên mọi trang -->
     <div id="global-alert" class="global-alert" style="display: none;">
-        <button type="button" class="global-alert-body" onclick="openSafetyFromAlert()" title="Bấm để xem trang An toàn bắn đạn thật">
+        <button type="button" class="global-alert-body" data-onclick="openSafetyFromAlert()" title="Bấm để xem trang An toàn bắn đạn thật">
             <span class="global-alert-icon" aria-hidden="true">⚠</span>
             <span id="global-alert-text">Có người đi vào vùng cấm</span>
         </button>
-        <button type="button" class="global-alert-close" onclick="hideGlobalAlert()" title="Ẩn cảnh báo" aria-label="Ẩn cảnh báo">×</button>
+        <button type="button" class="global-alert-close" data-onclick="hideGlobalAlert()" title="Ẩn cảnh báo" aria-label="Ẩn cảnh báo">×</button>
     </div>
 
     <div id="login-screen" class="login-screen">
-        <form class="login-card" id="login-form" onsubmit="handleLogin(event)">
+        <form class="login-card" id="login-form" autocomplete="off" data-onsubmit="handleLogin(event)">
             <div class="login-brand">
                 <div class="brand-logo">
                     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -42,7 +40,7 @@
 
             <div class="form-group">
                 <label for="login-password">Mật khẩu</label>
-                <input type="password" id="login-password" class="form-input" autocomplete="current-password" required>
+                <input type="password" id="login-password" class="form-input" autocomplete="off" required>
             </div>
 
             <p id="login-error" class="status-message"></p>
@@ -50,11 +48,11 @@
 
             <div class="login-hint">
                 <strong>Tài khoản demo</strong>
-                <button type="button" class="login-demo-btn" onclick="fillDemoLogin('cbqh')">
+                <button type="button" class="login-demo-btn" data-onclick="fillDemoLogin('cbqh')">
                     <span>cbqh / cbqh@2026</span>
                     <span class="muted">Cán bộ quản lý — nghiệp vụ huấn luyện</span>
                 </button>
-                <button type="button" class="login-demo-btn" onclick="fillDemoLogin('qtht')">
+                <button type="button" class="login-demo-btn" data-onclick="fillDemoLogin('qtht')">
                     <span>qtht / qtht@2026</span>
                     <span class="muted">Quản trị hệ thống — thêm phân hệ III</span>
                 </button>
@@ -81,19 +79,19 @@
 
             <div class="nav-section-title">NGHIỆP VỤ HUẤN LUYỆN</div>
             <nav class="sidebar-nav">
-                <a href="#schedule-progress" class="nav-item active" id="nav-schedule-progress" onclick="switchNavTab('schedule-progress')">
+                <a href="#schedule-progress" class="nav-item active" id="nav-schedule-progress" data-onclick="switchNavTab('schedule-progress')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">🗓</span>
                     <span>Lịch &amp; Tiến độ</span>
                 </a>
-                <a href="#safety" class="nav-item" id="nav-safety" onclick="switchNavTab('safety')">
+                <a href="#safety" class="nav-item" id="nav-safety" data-onclick="switchNavTab('safety')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">🎯</span>
                     <span>An toàn bắn đạn thật</span>
                 </a>
-                <a href="#logs" class="nav-item" id="nav-logs" onclick="switchNavTab('logs')">
+                <a href="#logs" class="nav-item" id="nav-logs" data-onclick="switchNavTab('logs')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">📋</span>
                     <span>Nhật ký điểm danh</span>
                 </a>
-                <a href="#violations" class="nav-item" id="nav-violations" onclick="switchNavTab('violations')">
+                <a href="#violations" class="nav-item" id="nav-violations" data-onclick="switchNavTab('violations')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">⚠️</span>
                     <span>Lịch sử vi phạm</span>
                 </a>
@@ -101,23 +99,23 @@
 
             <div class="nav-section-title role-only" data-role="qtht">PHÂN HỆ III · QUẢN TRỊ HỆ THỐNG</div>
             <nav class="sidebar-nav role-only" data-role="qtht">
-                <a href="#monitoring" class="nav-item" id="nav-monitoring" onclick="switchNavTab('monitoring')">
+                <a href="#monitoring" class="nav-item" id="nav-monitoring" data-onclick="switchNavTab('monitoring')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">📹</span>
                     <span>Giám sát trực tiếp</span>
                 </a>
-                <a href="#schedule" class="nav-item" id="nav-schedule" onclick="switchNavTab('schedule')">
+                <a href="#schedule" class="nav-item" id="nav-schedule" data-onclick="switchNavTab('schedule')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">⚙️</span>
                     <span>Cấu hình thời khoá biểu</span>
                 </a>
-                <a href="#zones" class="nav-item" id="nav-zones" onclick="switchNavTab('zones')">
+                <a href="#zones" class="nav-item" id="nav-zones" data-onclick="switchNavTab('zones')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">⬡</span>
                     <span>Vùng giám sát</span>
                 </a>
-                <a href="#cameras" class="nav-item" id="nav-cameras" onclick="switchNavTab('cameras')">
+                <a href="#cameras" class="nav-item" id="nav-cameras" data-onclick="switchNavTab('cameras')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">🎥</span>
                     <span>Thiết bị camera</span>
                 </a>
-                <a href="#registration" class="nav-item" id="nav-registration" onclick="switchNavTab('registration')">
+                <a href="#registration" class="nav-item" id="nav-registration" data-onclick="switchNavTab('registration')">
                     <span class="nav-icon nav-glyph" aria-hidden="true">🪪</span>
                     <span>Đăng ký khuôn mặt</span>
                 </a>
@@ -126,14 +124,14 @@
             <!-- Tài khoản: góc trái dưới cùng, bấm vào mở menu -->
             <div class="sidebar-footer">
                 <div id="account-menu" class="account-menu" style="display: none;">
-                    <button type="button" class="account-menu-item" onclick="openAccountModal()">
+                    <button type="button" class="account-menu-item" data-onclick="openAccountModal()">
                         <span aria-hidden="true">👤</span> Thông tin cá nhân
                     </button>
-                    <button type="button" class="account-menu-item account-menu-danger" onclick="handleLogout()">
+                    <button type="button" class="account-menu-item account-menu-danger" data-onclick="handleLogout()">
                         <span aria-hidden="true">⏻</span> Đăng xuất
                     </button>
                 </div>
-                <button type="button" class="sidebar-user" id="sidebar-user" onclick="toggleAccountMenu()">
+                <button type="button" class="sidebar-user" id="sidebar-user" data-onclick="toggleAccountMenu()">
                     <span class="avatar-letter" id="user-avatar">H</span>
                     <span class="user-block">
                         <span class="user-name" id="user-name">—</span>
@@ -190,7 +188,7 @@
                             <div class="notification-panel-list" id="notification-panel-list">
                                 <p class="empty-hint">Không có sự kiện nào chờ xử lý.</p>
                             </div>
-                            <button type="button" class="notification-panel-footer" onclick="openSafetyFromNotification()">
+                            <button type="button" class="notification-panel-footer" data-onclick="openSafetyFromNotification()">
                                 Xem tất cả tại trang An toàn →
                             </button>
                         </div>
@@ -201,7 +199,7 @@
             <!-- Global Alert Banner -->
             <div id="alert-banner" class="alert-banner" style="display: none;">
                 <span id="alert-message"></span>
-                <button onclick="closeAlert()">×</button>
+                <button data-onclick="closeAlert()">×</button>
             </div>
 
             <!-- Page Views Container -->
@@ -215,13 +213,13 @@
                                     <strong id="monitor-summary">Đang xem: —</strong>
                                 </div>
                                 <div class="top-bar-actions">
-                                    <button class="btn-source-config" onclick="toggleSourceModal()" title="Tải video hoặc nhập RTSP">
+                                    <button class="btn-source-config" data-onclick="toggleSourceModal()" title="Tải video hoặc nhập RTSP">
                                         ⚙️ Nguồn video
                                     </button>
-                                    <button class="btn-toolbar-neutral" id="btn-toggle-ai-overlay" onclick="toggleAiOverlay()">
+                                    <button class="btn-toolbar-neutral" id="btn-toggle-ai-overlay" data-onclick="toggleAiOverlay()">
                                         <span class="btn-icon">🥞</span> <span id="ai-overlay-btn-text">Tắt lớp phủ AI</span>
                                     </button>
-                                    <button class="btn-toolbar-neutral" onclick="loadCameraWall()">↻ Làm mới</button>
+                                    <button class="btn-toolbar-neutral" data-onclick="loadCameraWall()">↻ Làm mới</button>
                                 </div>
                             </div>
 
@@ -231,10 +229,10 @@
                             <div class="camera-wall" id="camera-wall"></div>
                             <div class="camera-wall-pager" id="camera-wall-pager" style="display: none;">
                                 <button type="button" class="pager-nav-btn" id="camwall-prev-btn"
-                                        aria-label="Trang camera trước" onclick="goCameraWallPage(-1)">‹</button>
+                                        aria-label="Trang camera trước" data-onclick="goCameraWallPage(-1)">‹</button>
                                 <span class="pager-info" id="camwall-page-info">Trang 1/1</span>
                                 <button type="button" class="pager-nav-btn" id="camwall-next-btn"
-                                        aria-label="Trang camera sau" onclick="goCameraWallPage(1)">›</button>
+                                        aria-label="Trang camera sau" data-onclick="goCameraWallPage(1)">›</button>
                             </div>
                         </div>
 
@@ -249,7 +247,7 @@
                                 <div class="events-list" id="events-list-container">
                                     <p class="empty-hint">Chưa có sự kiện nào. Bắt đầu giám sát để nhận cảnh báo tự động.</p>
                                 </div>
-                                <a href="#violations" class="events-feed-viewall-link" onclick="switchNavTab('violations')">
+                                <a href="#violations" class="events-feed-viewall-link" data-onclick="switchNavTab('violations')">
                                     Xem tất cả lịch sử vi phạm →
                                 </a>
                             </div>
@@ -267,7 +265,7 @@
                                 <p class="card-subtitle">THU NHẬN SINH TRẮC HỌC FACE ID</p>
                             </div>
 
-                            <form id="face-reg-form" onsubmit="handleFaceRegister(event)">
+                            <form id="face-reg-form" data-onsubmit="handleFaceRegister(event)">
                                 <div class="form-group">
                                     <label for="reg-name">Họ và tên</label>
                                     <input type="text" id="reg-name" placeholder="Nguyễn Văn A" required class="form-input">
@@ -316,8 +314,8 @@
                                 </div>
 
                                 <div class="media-source-tabs">
-                                    <button type="button" class="source-tab active" id="tab-webcam" onclick="switchMediaMode('webcam')">📷 Webcam</button>
-                                    <button type="button" class="source-tab" id="tab-upload" onclick="switchMediaMode('upload')">📤 Tải ảnh</button>
+                                    <button type="button" class="source-tab active" id="tab-webcam" data-onclick="switchMediaMode('webcam')">📷 Webcam</button>
+                                    <button type="button" class="source-tab" id="tab-upload" data-onclick="switchMediaMode('upload')">📤 Tải ảnh</button>
                                 </div>
 
                                 <div class="face-capture-viewport" id="viewport-webcam">
@@ -329,8 +327,8 @@
                                 </div>
 
                                 <div class="face-capture-viewport" id="viewport-upload" style="display: none;">
-                                    <input type="file" id="photo-upload-input" accept="image/*" onchange="previewUploadedPhoto(event)" style="display: none;">
-                                    <button type="button" class="upload-dropzone" aria-label="Chọn ảnh chân dung để tải lên" onclick="document.getElementById('photo-upload-input').click()">
+                                    <input type="file" id="photo-upload-input" accept="image/*" data-onchange="previewUploadedPhoto(event)" style="display: none;">
+                                    <button type="button" class="upload-dropzone" aria-label="Chọn ảnh chân dung để tải lên" data-onclick="document.getElementById('photo-upload-input').click()">
                                         <img id="photo-preview-img" style="display: none;" alt="Preview">
                                         <div id="upload-placeholder-content">
                                             <div class="drop-icon" aria-hidden="true">📁</div>
@@ -341,7 +339,7 @@
                                 </div>
 
                                 <div class="capture-actions" id="webcam-actions">
-                                    <button type="button" class="btn-action-capture" onclick="captureWebcamSnapshot()">
+                                    <button type="button" class="btn-action-capture" data-onclick="captureWebcamSnapshot()">
                                         📷 Chụp ảnh khuôn mặt
                                     </button>
                                 </div>
@@ -364,9 +362,9 @@
                                 <div class="table-filters">
                                     <div class="search-box">
                                         <span class="search-icon">🔍</span>
-                                        <input type="text" id="search-personnel" aria-label="Tìm quân nhân theo tên hoặc số hiệu" placeholder="Tìm tên / số hiệu" oninput="filterPersonnelTable()">
+                                        <input type="text" id="search-personnel" aria-label="Tìm quân nhân theo tên hoặc số hiệu" placeholder="Tìm tên / số hiệu" data-oninput="filterPersonnelTable()">
                                     </div>
-                                    <select id="filter-unit" aria-label="Lọc theo đơn vị" class="filter-select" onchange="filterPersonnelTable()">
+                                    <select id="filter-unit" aria-label="Lọc theo đơn vị" class="filter-select" data-onchange="filterPersonnelTable()">
                                         <option value="all">Tất cả đơn vị</option>
                                         <option value="Đại đội 1">Đại đội 1</option>
                                         <option value="Đại đội 2">Đại đội 2</option>
@@ -376,7 +374,7 @@
                                         <option value="Tiểu đoàn 3">Tiểu đoàn 3</option>
                                         <option value="Chỉ huy sở">Chỉ huy sở</option>
                                     </select>
-                                    <select id="filter-rank" aria-label="Lọc theo cấp bậc" class="filter-select" onchange="filterPersonnelTable()">
+                                    <select id="filter-rank" aria-label="Lọc theo cấp bậc" class="filter-select" data-onchange="filterPersonnelTable()">
                                         <option value="all">Tất cả cấp bậc</option>
                                         <option value="Binh nhì">Binh nhì</option>
                                         <option value="Binh nhất">Binh nhất</option>
@@ -422,7 +420,7 @@
                                 <h2>MẶT CHƯA XÁC ĐỊNH TỪ CAMERA</h2>
                                 <span class="count-badge" id="unknown-faces-count">0</span>
                             </div>
-                            <button type="button" class="btn-toolbar-neutral" onclick="loadUnknownFaces()">↻ Làm mới</button>
+                            <button type="button" class="btn-toolbar-neutral" data-onclick="loadUnknownFaces()">↻ Làm mới</button>
                         </div>
                         <p class="form-hint unknown-faces-hint">
                             Camera đặt cao nên mặt rất nhỏ, khác ảnh đăng ký chụp gần. Chọn đúng quân nhân cho các mặt dưới đây
@@ -433,7 +431,7 @@
                         <div id="unknown-faces-grid" class="unknown-faces-grid"></div>
                         <div id="unknown-faces-empty" class="empty-table-state">Chưa có khuôn mặt chưa xác định nào gần đây</div>
                     </div>
-                    <input type="file" id="face-sample-file" accept="image/*" hidden onchange="uploadFaceSample(event)">
+                    <input type="file" id="face-sample-file" accept="image/*" hidden data-onchange="uploadFaceSample(event)">
                 </section>
 
                 <!-- VIEW 3: QUẢN LÝ VÙNG & LUẬT (F-06) -->
@@ -443,23 +441,23 @@
                         <div class="roi-canvas-column">
                             <div class="roi-toolbar">
                                 <div class="roi-tools-group">
-                                    <button type="button" class="btn-roi-tool active" id="tool-polygon" onclick="setDrawingMode('polygon')">
+                                    <button type="button" class="btn-roi-tool active" id="tool-polygon" data-onclick="setDrawingMode('polygon')">
                                         <span class="tool-icon">☖</span> Vẽ Vùng Polygon
                                     </button>
-                                    <button type="button" class="btn-roi-tool" id="tool-tripwire" onclick="setDrawingMode('tripwire')">
+                                    <button type="button" class="btn-roi-tool" id="tool-tripwire" data-onclick="setDrawingMode('tripwire')">
                                         <span class="tool-icon">✎</span> Vẽ Đường Ranh Giới Tripwire
                                     </button>
-                                    <button type="button" class="btn-roi-tool" id="tool-snapshot" onclick="captureFrameForRoi()">
+                                    <button type="button" class="btn-roi-tool" id="tool-snapshot" data-onclick="captureFrameForRoi()">
                                         <span class="tool-icon">📸</span> Lấy khung hình Camera
                                     </button>
-                                    <button type="button" class="btn-roi-reset" onclick="resetRoiCanvas()">
+                                    <button type="button" class="btn-roi-reset" data-onclick="resetRoiCanvas()">
                                         <span class="tool-icon">⟲</span> Xoá Vùng
                                     </button>
                                 </div>
                                 <div class="roi-cam-tag">
                                     <label for="zone-camera-select">Vẽ vùng cho camera</label>
                                     <select id="zone-camera-select" class="filter-select"
-                                            onchange="switchZoneCamera(this.value)"></select>
+                                            data-onchange="switchZoneCamera(this.value)"></select>
                                 </div>
                             </div>
 
@@ -484,7 +482,7 @@
 
                             <div class="zone-list" id="zone-list"></div>
 
-                            <form id="roi-config-form" onsubmit="saveZoneRules(event)">
+                            <form id="roi-config-form" data-onsubmit="saveZoneRules(event)">
                                 <input type="hidden" id="zone-edit-id">
 
                                 <div class="form-group">
@@ -494,7 +492,7 @@
 
                                 <div class="form-group">
                                     <label for="zone-rule-type">Vùng này dùng để làm gì</label>
-                                    <select id="zone-rule-type" class="form-input form-select" onchange="onZoneRuleChange()">
+                                    <select id="zone-rule-type" class="form-input form-select" data-onchange="onZoneRuleChange()">
                                         <option value="attendance_area">Đếm quân số điểm danh — chỉ tính người trong vùng</option>
                                         <option value="restricted_area">Vùng cấm bắn đạn thật — vào là vi phạm, cảnh báo đỏ</option>
                                         <option value="crossing_line">Vạch an toàn — cảnh báo khi có người vượt qua</option>
@@ -533,7 +531,7 @@
 
                                 <p id="zone-save-status" class="status-message"></p>
                                 <div class="modal-actions">
-                                    <button type="button" class="btn-toolbar-neutral" onclick="resetZoneForm()">Vẽ vùng mới</button>
+                                    <button type="button" class="btn-toolbar-neutral" data-onclick="resetZoneForm()">Vẽ vùng mới</button>
                                     <button type="submit" class="btn-primary-green" id="btn-save-zone">💾 Lưu vùng</button>
                                 </div>
                             </form>
@@ -549,7 +547,7 @@
                                 <h2>CẤU HÌNH THỜI KHOÁ BIỂU & CA ĐIỂM DANH TÁC CHIẾN</h2>
                                 <p class="card-subtitle">LẬP LỊCH TRỰC, HUẤN LUYỆN VÀ TỰ ĐỘNG ĐIỂM DANH QUÂN SỐ THEO CA</p>
                             </div>
-                            <button class="btn-primary-green" onclick="openScheduleModal()">
+                            <button class="btn-primary-green" data-onclick="openScheduleModal()">
                                 ➕ Thêm ca huấn luyện
                             </button>
                         </div>
@@ -586,25 +584,25 @@
                         </div>
 
                         <div class="training-filter" id="tt-filter-schedule">
-                            <button class="tt-btn active" data-tt="" onclick="setTrainingFilter('')">Tất cả</button>
-                            <button class="tt-btn" data-tt="dao_tao" onclick="setTrainingFilter('dao_tao')">Huấn luyện đào tạo</button>
-                            <button class="tt-btn" data-tt="chien_dau" onclick="setTrainingFilter('chien_dau')">Huấn luyện chiến đấu</button>
+                            <button class="tt-btn active" data-tt="" data-onclick="setTrainingFilter('')">Tất cả</button>
+                            <button class="tt-btn" data-tt="dao_tao" data-onclick="setTrainingFilter('dao_tao')">Huấn luyện đào tạo</button>
+                            <button class="tt-btn" data-tt="chien_dau" data-onclick="setTrainingFilter('chien_dau')">Huấn luyện chiến đấu</button>
                         </div>
 
                         <div class="table-filters" style="margin: 12px 0;">
                             <label class="filter-inline">Từ ngày
-                                <input type="date" id="dt-date-from" class="filter-select" onchange="loadTrainingSchedule()">
+                                <input type="date" id="dt-date-from" class="filter-select" data-onchange="loadTrainingSchedule()">
                             </label>
                             <label class="filter-inline">Đến ngày
-                                <input type="date" id="dt-date-to" class="filter-select" onchange="loadTrainingSchedule()">
+                                <input type="date" id="dt-date-to" class="filter-select" data-onchange="loadTrainingSchedule()">
                             </label>
-                            <select id="dt-filter-shift" aria-label="Lọc theo ca trực" class="filter-select" onchange="loadTrainingSchedule()">
+                            <select id="dt-filter-shift" aria-label="Lọc theo ca trực" class="filter-select" data-onchange="loadTrainingSchedule()">
                                 <option value="">Tất cả ca</option>
                                 <option value="Ca sáng">Ca sáng</option>
                                 <option value="Ca chiều">Ca chiều</option>
                                 <option value="Ca đêm">Ca đêm</option>
                             </select>
-                            <select id="dt-filter-state" aria-label="Lọc theo trạng thái" class="filter-select" onchange="loadTrainingSchedule()">
+                            <select id="dt-filter-state" aria-label="Lọc theo trạng thái" class="filter-select" data-onchange="loadTrainingSchedule()">
                                 <option value="">Tất cả trạng thái</option>
                                 <option value="upcoming">Chưa tới giờ</option>
                                 <option value="check_start">Đang điểm danh đầu giờ</option>
@@ -613,7 +611,7 @@
                                 <option value="finished">Đã kết thúc</option>
                             </select>
                             <input type="text" id="dt-schedule-search" aria-label="Tìm theo tên ca, bài học hoặc đơn vị" class="filter-select"
-                                   placeholder="Tìm theo tên ca / bài học / đơn vị" oninput="loadTrainingSchedule()">
+                                   placeholder="Tìm theo tên ca / bài học / đơn vị" data-oninput="loadTrainingSchedule()">
                         </div>
 
                         <div class="log-metrics-grid">
@@ -663,7 +661,7 @@
                     <div class="glass-card section-card">
                         <div class="card-header flex-between">
                             <div>
-                                <button class="btn-toolbar-neutral" onclick="backFromSessionDetail()">← Quay lại</button>
+                                <button class="btn-toolbar-neutral" data-onclick="backFromSessionDetail()">← Quay lại</button>
                                 <h2 id="sd-title" style="margin-top: 12px;">CHI TIẾT LỊCH HUẤN LUYỆN</h2>
                                 <p class="card-subtitle" id="sd-subtitle"></p>
                             </div>
@@ -706,8 +704,8 @@
                             <h2>QUÂN SỐ THAM GIA TRONG CA</h2>
                             <div class="table-filters">
                                 <input type="text" id="sd-search" aria-label="Tìm quân nhân" class="filter-select"
-                                       placeholder="Tìm quân nhân" oninput="renderSessionAttendance()">
-                                <select id="sd-filter" aria-label="Lọc theo trạng thái tham gia" class="filter-select" onchange="renderSessionAttendance()">
+                                       placeholder="Tìm quân nhân" data-oninput="renderSessionAttendance()">
+                                <select id="sd-filter" aria-label="Lọc theo trạng thái tham gia" class="filter-select" data-onchange="renderSessionAttendance()">
                                     <option value="all">Tất cả trạng thái</option>
                                     <option value="absent">Không tham gia</option>
                                     <option value="late">Đi chậm</option>
@@ -746,8 +744,8 @@
                             </div>
                         </div>
                         <div class="safety-banner-actions">
-                            <button class="btn-mute" onclick="toggleSafetySiren()" id="btn-safety-siren">🔕 Tắt cảnh báo âm thanh</button>
-                            <button class="btn-primary-green" onclick="ackActiveIntrusion()">✓ Xác nhận xử lý</button>
+                            <button class="btn-mute" data-onclick="toggleSafetySiren()" id="btn-safety-siren">🔕 Tắt cảnh báo âm thanh</button>
+                            <button class="btn-primary-green" data-onclick="ackActiveIntrusion()">✓ Xác nhận xử lý</button>
                         </div>
                     </div>
 
@@ -765,16 +763,16 @@
                         <p id="sf-error" class="inline-error" style="display: none;" role="alert"></p>
 
                         <div class="training-filter" id="tt-filter-safety">
-                            <button class="tt-btn active" data-tt="" onclick="setTrainingFilter('')">Tất cả</button>
-                            <button class="tt-btn" data-tt="dao_tao" onclick="setTrainingFilter('dao_tao')">Huấn luyện đào tạo</button>
-                            <button class="tt-btn" data-tt="chien_dau" onclick="setTrainingFilter('chien_dau')">Huấn luyện chiến đấu</button>
+                            <button class="tt-btn active" data-tt="" data-onclick="setTrainingFilter('')">Tất cả</button>
+                            <button class="tt-btn" data-tt="dao_tao" data-onclick="setTrainingFilter('dao_tao')">Huấn luyện đào tạo</button>
+                            <button class="tt-btn" data-tt="chien_dau" data-onclick="setTrainingFilter('chien_dau')">Huấn luyện chiến đấu</button>
                         </div>
 
 
                         <div class="table-filters" style="margin: 12px 0;">
                             <input type="text" id="sf-search" aria-label="Tìm theo camera, khu vực hoặc bài học" class="filter-select"
-                                   placeholder="Tìm theo camera / khu vực / bài học" oninput="renderSafetyCameraTable()">
-                            <select id="sf-filter-state" aria-label="Lọc theo trạng thái an toàn" class="filter-select" onchange="renderSafetyCameraTable()">
+                                   placeholder="Tìm theo camera / khu vực / bài học" data-oninput="renderSafetyCameraTable()">
+                            <select id="sf-filter-state" aria-label="Lọc theo trạng thái an toàn" class="filter-select" data-onchange="renderSafetyCameraTable()">
                                 <option value="">Tất cả trạng thái</option>
                                 <option value="danger">Cảnh báo</option>
                                 <option value="normal">Bình thường</option>
@@ -806,7 +804,7 @@
                     <div class="glass-card section-card">
                         <div class="card-header flex-between">
                             <div>
-                                <button class="btn-toolbar-neutral" onclick="switchNavTab('safety')">← Quay lại danh sách</button>
+                                <button class="btn-toolbar-neutral" data-onclick="switchNavTab('safety')">← Quay lại danh sách</button>
                                 <h2 id="sfd-title" style="margin-top: 12px;">CHI TIẾT CAMERA GIÁM SÁT</h2>
                                 <p class="card-subtitle" id="sfd-subtitle"></p>
                             </div>
@@ -870,7 +868,7 @@
                                 <h2>QUẢN LÝ THIẾT BỊ CAMERA GIÁM SÁT</h2>
                                 <p class="card-subtitle">DANH SÁCH CAMERA, NGUỒN TÍN HIỆU VÀ KHU VỰC TRỰC THUỘC</p>
                             </div>
-                            <button class="btn-primary-green" onclick="openCameraModal()">➕ Thêm thiết bị</button>
+                            <button class="btn-primary-green" data-onclick="openCameraModal()">➕ Thêm thiết bị</button>
                         </div>
 
                         <div class="table-responsive">
@@ -901,7 +899,7 @@
                                 <h2>NHẬT KÝ & LỊCH SỬ ĐIỂM DANH QUÂN SỐ</h2>
                                 <p class="card-subtitle">DỮ LIỆU TỰ ĐỘNG LƯU TRỮ TỪ CAMERA TÁC CHIẾN CAM-01 VÀ CÁC CA HUẤN LUYỆN</p>
                             </div>
-                            <button class="btn-toolbar-neutral" onclick="exportAttendanceLogsCsv()">
+                            <button class="btn-toolbar-neutral" data-onclick="exportAttendanceLogsCsv()">
                                 📄 Xuất Báo Cáo CSV
                             </button>
                         </div>
@@ -922,27 +920,27 @@
                         </div>
 
                         <div class="table-filters" style="margin: 16px 0 12px;">
-                            <select id="log-filter-unit" aria-label="Lọc theo đơn vị" class="filter-select" onchange="loadAttendanceLogs()">
+                            <select id="log-filter-unit" aria-label="Lọc theo đơn vị" class="filter-select" data-onchange="loadAttendanceLogs()">
                                 <option value="all">Tất cả đơn vị</option>
                                 <option value="Đại đội 1">Đại đội 1</option>
                                 <option value="Đại đội 2">Đại đội 2</option>
                                 <option value="Tiểu đoàn 3">Tiểu đoàn 3</option>
                             </select>
-                            <select id="log-filter-shift" aria-label="Lọc theo ca trực" class="filter-select" onchange="loadAttendanceLogs()">
+                            <select id="log-filter-shift" aria-label="Lọc theo ca trực" class="filter-select" data-onchange="loadAttendanceLogs()">
                                 <option value="">Tất cả ca</option>
                                 <option value="Ca sáng">Ca sáng</option>
                                 <option value="Ca chiều">Ca chiều</option>
                                 <option value="Ca đêm">Ca đêm</option>
                             </select>
                             <label class="filter-inline">Từ ngày
-                                <input type="date" id="log-date-from" class="filter-select" onchange="loadAttendanceLogs()">
+                                <input type="date" id="log-date-from" class="filter-select" data-onchange="loadAttendanceLogs()">
                             </label>
                             <label class="filter-inline">Đến ngày
-                                <input type="date" id="log-date-to" class="filter-select" onchange="loadAttendanceLogs()">
+                                <input type="date" id="log-date-to" class="filter-select" data-onchange="loadAttendanceLogs()">
                             </label>
                             <input type="text" id="log-search" aria-label="Tìm theo tên bài học" class="filter-select"
-                                   placeholder="Tìm theo tên bài học" oninput="loadAttendanceLogs()">
-                            <select id="log-filter-status" aria-label="Lọc theo trạng thái điểm danh" class="filter-select" onchange="filterAttendanceLogsByStatus()">
+                                   placeholder="Tìm theo tên bài học" data-oninput="loadAttendanceLogs()">
+                            <select id="log-filter-status" aria-label="Lọc theo trạng thái điểm danh" class="filter-select" data-onchange="filterAttendanceLogsByStatus()">
                                 <option value="all">Tất cả trạng thái</option>
                                 <option value="success">Đủ quân số</option>
                                 <option value="warning">Thiếu quân số</option>
@@ -1010,8 +1008,8 @@
                                 <option value="restricted_area">Vùng cấm</option>
                                 <option value="crossing_line">Vạch an toàn</option>
                             </select>
-                            <button type="button" class="btn-primary-green" onclick="loadViolationHistory(1)">Lọc</button>
-                            <button type="button" class="btn-toolbar-neutral" onclick="resetViolationHistoryFilters()">↻ Làm mới</button>
+                            <button type="button" class="btn-primary-green" data-onclick="loadViolationHistory(1)">Lọc</button>
+                            <button type="button" class="btn-toolbar-neutral" data-onclick="resetViolationHistoryFilters()">↻ Làm mới</button>
                         </div>
 
                         <div class="table-responsive table-scroll-tall">
@@ -1037,10 +1035,10 @@
                         </div>
                         <div class="table-pager" id="vh-pager" style="display: none;">
                             <button type="button" class="pager-nav-btn" id="vh-prev-btn"
-                                    aria-label="Trang trước" onclick="goViolationHistoryPage(-1)">‹</button>
+                                    aria-label="Trang trước" data-onclick="goViolationHistoryPage(-1)">‹</button>
                             <span class="pager-info" id="vh-page-info">Trang 1/1</span>
                             <button type="button" class="pager-nav-btn" id="vh-next-btn"
-                                    aria-label="Trang sau" onclick="goViolationHistoryPage(1)">›</button>
+                                    aria-label="Trang sau" data-onclick="goViolationHistoryPage(1)">›</button>
                         </div>
                     </div>
                 </section>
@@ -1056,7 +1054,7 @@
                     <h3 id="clip-modal-title">▶️ Bản Ghi Đoạn 10s Sự Kiện Tác Chiến</h3>
                     <span class="modal-subtitle" id="clip-modal-subtitle">CAM-01 · SÂN TẬP TRUNG</span>
                 </div>
-                <button class="btn-close-modal" onclick="closeClipModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="closeClipModal()" aria-label="Đóng">✕</button>
             </div>
             <div class="clip-viewport-container">
                 <video id="clip-player-video" controls autoplay muted playsinline></video>
@@ -1076,7 +1074,7 @@
                     <h3 id="cam-stream-title">📺 Luồng camera</h3>
                     <span class="modal-subtitle" id="cam-stream-subtitle"></span>
                 </div>
-                <button class="btn-close-modal" onclick="closeCameraStreamModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="closeCameraStreamModal()" aria-label="Đóng">✕</button>
             </div>
             <div class="clip-viewport-container">
                 <img id="cam-stream-img" alt="Luồng camera">
@@ -1091,9 +1089,9 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="camera-modal-title">Thêm thiết bị camera</h3>
-                <button class="modal-close" onclick="closeCameraModal()" aria-label="Đóng">×</button>
+                <button class="modal-close" data-onclick="closeCameraModal()" aria-label="Đóng">×</button>
             </div>
-            <form id="camera-form" onsubmit="submitCameraForm(event)">
+            <form id="camera-form" data-onsubmit="submitCameraForm(event)">
                 <input type="hidden" id="cam-id">
                 <div class="form-group">
                     <label for="cam-name">Tên camera</label>
@@ -1125,17 +1123,17 @@
                 </div>
                 <div class="form-group">
                     <label for="cam-source-uri">Đường dẫn nguồn (luồng chính)</label>
-                    <input type="text" id="cam-source-uri" placeholder="rtsp://10.0.0.21:554/stream1" required class="form-input font-mono">
+                    <input type="text" id="cam-source-uri" placeholder="rtsp://192.0.2.21:554/stream1" required class="form-input font-mono">
                     <p class="form-hint">Nguồn RTSP phải là URL đầy đủ. Tệp video ghi đường dẫn trên máy chủ.</p>
                 </div>
                 <div class="form-group">
                     <label for="cam-substream-uri">Đường dẫn luồng phụ (tuỳ chọn)</label>
-                    <input type="text" id="cam-substream-uri" placeholder="rtsp://10.0.0.21:554/stream2" class="form-input font-mono">
+                    <input type="text" id="cam-substream-uri" placeholder="rtsp://192.0.2.21:554/stream2" class="form-input font-mono">
                     <p class="form-hint">Độ phân giải thấp hơn, dùng cho ô lưới camera qua go2rtc. Bỏ trống thì dùng lại luồng chính.</p>
                 </div>
                 <p id="cam-form-status" class="status-message"></p>
                 <div class="modal-actions">
-                    <button type="button" class="btn-toolbar-neutral" onclick="closeCameraModal()">Huỷ bỏ</button>
+                    <button type="button" class="btn-toolbar-neutral" data-onclick="closeCameraModal()">Huỷ bỏ</button>
                     <button type="submit" class="btn-primary-green">Lưu thiết bị</button>
                 </div>
             </form>
@@ -1146,9 +1144,9 @@
         <div class="modal-content glass-card">
             <div class="modal-header">
                 <h3 id="schedule-modal-title">Thêm ca huấn luyện</h3>
-                <button class="btn-close-modal" onclick="closeScheduleModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="closeScheduleModal()" aria-label="Đóng">✕</button>
             </div>
-            <form id="add-schedule-form" onsubmit="handleCreateSchedule(event)">
+            <form id="add-schedule-form" data-onsubmit="handleCreateSchedule(event)">
                 <input type="hidden" id="sch-id">
 
                 <div class="form-group">
@@ -1275,7 +1273,7 @@
 
                 <p id="sch-form-status" class="status-message"></p>
                 <div class="modal-actions">
-                    <button type="button" class="btn-toolbar-neutral" onclick="closeScheduleModal()">Huỷ bỏ</button>
+                    <button type="button" class="btn-toolbar-neutral" data-onclick="closeScheduleModal()">Huỷ bỏ</button>
                     <button type="submit" class="btn-primary-green">Lưu ca huấn luyện</button>
                 </div>
             </form>
@@ -1287,9 +1285,9 @@
         <div class="modal-content glass-card">
             <div class="modal-header">
                 <h3 id="person-modal-title">Hồ sơ quân nhân</h3>
-                <button class="btn-close-modal" onclick="closePersonModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="closePersonModal()" aria-label="Đóng">✕</button>
             </div>
-            <form id="person-form" onsubmit="submitPersonForm(event)">
+            <form id="person-form" data-onsubmit="submitPersonForm(event)">
                 <input type="hidden" id="person-id">
 
                 <div class="person-detail-head">
@@ -1350,8 +1348,8 @@
 
                 <p id="person-form-status" class="status-message"></p>
                 <div class="modal-actions">
-                    <button type="button" class="btn-row-danger" onclick="deletePersonFromModal()">Xoá quân nhân</button>
-                    <button type="button" class="btn-toolbar-neutral" onclick="closePersonModal()">Huỷ bỏ</button>
+                    <button type="button" class="btn-row-danger" data-onclick="deletePersonFromModal()">Xoá quân nhân</button>
+                    <button type="button" class="btn-toolbar-neutral" data-onclick="closePersonModal()">Huỷ bỏ</button>
                     <button type="submit" class="btn-primary-green">Lưu hồ sơ</button>
                 </div>
             </form>
@@ -1362,7 +1360,7 @@
             <div class="person-capture-section">
                 <div class="flex-between" style="align-items: center;">
                     <span class="detail-key">Lấy mẫu khuôn mặt từ camera</span>
-                    <button type="button" class="btn-toolbar-neutral btn-sm" onclick="togglePersonCapture()">📷 Lấy mẫu từ camera</button>
+                    <button type="button" class="btn-toolbar-neutral btn-sm" data-onclick="togglePersonCapture()">📷 Lấy mẫu từ camera</button>
                 </div>
                 <div id="person-capture-panel" class="person-capture-panel" style="display: none;">
                     <div class="form-row-two">
@@ -1376,10 +1374,10 @@
                         </div>
                     </div>
                     <p class="form-hint">Quân nhân đứng/đi chậm trong khung hình, nhìn về phía camera.</p>
-                    <button type="button" class="btn-primary-green btn-sm" id="capture-start-btn" onclick="startPersonCapture()">Bắt đầu chụp</button>
+                    <button type="button" class="btn-primary-green btn-sm" id="capture-start-btn" data-onclick="startPersonCapture()">Bắt đầu chụp</button>
                     <p id="capture-status" class="status-message"></p>
                     <div id="capture-result-imgs" class="unknown-face-imgs"></div>
-                    <button type="button" class="btn-primary-green btn-sm" id="capture-save-btn" style="display: none;" onclick="savePersonCapture()">Lưu mẫu</button>
+                    <button type="button" class="btn-primary-green btn-sm" id="capture-save-btn" style="display: none;" data-onclick="savePersonCapture()">Lưu mẫu</button>
                 </div>
             </div>
         </div>
@@ -1393,7 +1391,7 @@
                     <h3 id="log-modal-title">Chi tiết ca điểm danh</h3>
                     <span class="modal-subtitle" id="log-modal-subtitle"></span>
                 </div>
-                <button class="btn-close-modal" onclick="closeLogModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="closeLogModal()" aria-label="Đóng">✕</button>
             </div>
 
             <div class="detail-grid" id="log-modal-info"></div>
@@ -1421,19 +1419,19 @@
         <div class="modal-content glass-card">
             <div class="modal-header">
                 <h3>Gán nguồn tín hiệu cho camera</h3>
-                <button class="btn-close-modal" onclick="toggleSourceModal()" aria-label="Đóng">✕</button>
+                <button class="btn-close-modal" data-onclick="toggleSourceModal()" aria-label="Đóng">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
                     <label for="source-camera-select">Gán cho camera nào</label>
                     <select id="source-camera-select" class="form-input form-select"
-                            onchange="onSourceCameraChange()"></select>
+                            data-onchange="onSourceCameraChange()"></select>
                     <p class="form-hint" id="source-camera-hint"></p>
                 </div>
 
                 <div class="input-mode-selector">
-                    <button type="button" class="mode-tab active" id="mode-video-btn" onclick="switchMode('video')">Tệp video</button>
-                    <button type="button" class="mode-tab" id="mode-rtsp-btn" onclick="switchMode('rtsp')">RTSP Stream</button>
+                    <button type="button" class="mode-tab active" id="mode-video-btn" data-onclick="switchMode('video')">Tệp video</button>
+                    <button type="button" class="mode-tab" id="mode-rtsp-btn" data-onclick="switchMode('rtsp')">RTSP Stream</button>
                 </div>
 
                 <div id="video-source-panel" class="source-subpanel">
@@ -1452,9 +1450,9 @@
                     <input type="text" id="rtsp-url" placeholder="rtsp://user:pass@ip:port/stream" class="form-input font-mono">
                     <div class="preset-container">
                         <span class="help-text">Demo test:</span>
-                        <a href="#" onclick="setRtspDemo(event)" class="preset-link">Wowza Test Stream</a>
+                        <a href="#" data-onclick="setRtspDemo(event)" class="preset-link">Wowza Test Stream</a>
                     </div>
-                    <button type="button" class="btn-primary-green" onclick="startRtspStream()" style="margin-top: 10px;">
+                    <button type="button" class="btn-primary-green" data-onclick="startRtspStream()" style="margin-top: 10px;">
                         Gán &amp; kết nối camera này
                     </button>
                     <p id="rtsp-status" class="status-message"></p>
@@ -1474,10 +1472,10 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3>Thông tin cá nhân</h3>
-                <button class="modal-close" onclick="closeAccountModal()" aria-label="Đóng">×</button>
+                <button class="modal-close" data-onclick="closeAccountModal()" aria-label="Đóng">×</button>
             </div>
 
-            <form id="account-profile-form" onsubmit="submitProfileForm(event)">
+            <form id="account-profile-form" data-onsubmit="submitProfileForm(event)">
                 <div class="form-group">
                     <label for="acc-display-name">Tên hiển thị</label>
                     <input type="text" id="acc-display-name" class="form-input" required>
@@ -1488,16 +1486,16 @@
 
             <hr style="margin: 20px 0; border: none; border-top: 1px solid var(--card-border);">
 
-            <form id="account-password-form" onsubmit="submitPasswordForm(event)">
+            <form id="account-password-form" data-onsubmit="submitPasswordForm(event)">
                 <div class="form-group">
                     <label for="acc-old-password">Mật khẩu hiện tại</label>
                     <input type="password" id="acc-old-password" class="form-input"
-                           autocomplete="current-password" required>
+                           autocomplete="off" required>
                 </div>
                 <div class="form-group">
                     <label for="acc-new-password">Mật khẩu mới (tối thiểu 8 ký tự)</label>
                     <input type="password" id="acc-new-password" class="form-input"
-                           autocomplete="new-password" minlength="8" required>
+                           autocomplete="off" minlength="8" required>
                 </div>
                 <p id="acc-password-status" class="status-message"></p>
                 <button type="submit" class="btn-primary-green">Đổi mật khẩu</button>
@@ -1506,23 +1504,24 @@
     </div>
 
     <!-- Lớp phủ xem ảnh phóng to: mọi ảnh bằng chứng trong hệ thống dùng chung -->
-    <div id="zoom-modal" class="zoom-modal" style="display: none;" onclick="closeZoomModal(event)" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
-        <div class="zoom-toolbar" onclick="event.stopPropagation()">
+    <div id="zoom-modal" class="zoom-modal" style="display: none;" data-onclick="closeZoomModal(event)" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
+        <div class="zoom-toolbar" data-onclick="event.stopPropagation()">
             <span class="zoom-caption" id="zoom-caption"></span>
-            <button type="button" class="zoom-btn" onclick="zoomStageBy(-0.25)" title="Thu nhỏ" aria-label="Thu nhỏ">−</button>
+            <button type="button" class="zoom-btn" data-onclick="zoomStageBy(-0.25)" title="Thu nhỏ" aria-label="Thu nhỏ">−</button>
             <span class="zoom-level" id="zoom-level">100%</span>
-            <button type="button" class="zoom-btn" onclick="zoomStageBy(0.25)" title="Phóng to" aria-label="Phóng to">+</button>
-            <button type="button" class="zoom-btn" onclick="zoomStageReset()" title="Vừa khung" aria-label="Vừa khung">⤢</button>
+            <button type="button" class="zoom-btn" data-onclick="zoomStageBy(0.25)" title="Phóng to" aria-label="Phóng to">+</button>
+            <button type="button" class="zoom-btn" data-onclick="zoomStageReset()" title="Vừa khung" aria-label="Vừa khung">⤢</button>
             <a class="zoom-btn" id="zoom-download" download title="Tải ảnh" aria-label="Tải ảnh">⬇</a>
-            <button type="button" class="zoom-btn" onclick="closeZoomModal()" title="Đóng" aria-label="Đóng">×</button>
+            <button type="button" class="zoom-btn" data-onclick="closeZoomModal()" title="Đóng" aria-label="Đóng">×</button>
         </div>
-        <div class="zoom-stage" id="zoom-stage" onclick="event.stopPropagation()">
+        <div class="zoom-stage" id="zoom-stage" data-onclick="event.stopPropagation()">
             <img id="zoom-img" alt="Ảnh bằng chứng phóng to">
         </div>
     </div>
 
     <!-- Module (go2rtc WebRTC/MSE + lớp phủ canvas) — nạp TRƯỚC app.js để
          window.AiPlayer có sẵn khi app.js gọi attachStream() lần đầu. -->
+    <script src="/static/security.js"></script>
     <script type="module" src="/static/player.js?v=468cb0d9"></script>
     <script src="/static/app.js?v=3923d950"></script>
 </body>

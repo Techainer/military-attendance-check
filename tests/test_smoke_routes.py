@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from auth_helper import CSRF
 from starlette.routing import Mount
 
 import app.api as api
@@ -29,7 +30,7 @@ def check(name, cond, extra=""):
         failures.append(name)
 
 
-client = TestClient(api.app, raise_server_exceptions=False)
+client = TestClient(api.app, headers=CSRF, raise_server_exceptions=False)
 # Đăng nhập QTHT để route chạy tới thân hàm thật (bắt được NameError sâu bên
 # trong) thay vì luôn dừng ở 401 của middleware kiểm phiên.
 login_as(client)

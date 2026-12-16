@@ -84,6 +84,24 @@ tags:
       `/system/health`, `/system/time`, `/time`, `/system/config`) đòi cookie
       này hợp lệ, 401 nếu không. Tạo/sửa/xoá (camera, vùng, ca, Face ID, bật
       tắt camera, điểm danh thủ công) đòi vai trò `qtht`, 403 nếu không.
+
+      **Chống CSRF (bắt buộc với client không phải trình duyệt).** Mọi request
+      `POST`/`PUT`/`PATCH`/`DELETE` — kể cả `/auth/login` — phải mang header
+      `X-Requested-With: XMLHttpRequest`, nếu không trả **403**. Nếu có header
+      `Origin` thì phải trùng `Host`; `Sec-Fetch-Site: cross-site` bị từ chối.
+      `GET` không cần. Cookie phiên là `HttpOnly; SameSite=Strict` và có `Secure`
+      khi truy cập qua https. WebSocket (`/ws`, `/go2rtc/api/ws`) từ chối
+      `Origin` khác `Host`.
+
+      **Header an toàn** trên mọi phản hồi: `Content-Security-Policy`,
+      `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+      `Referrer-Policy: same-origin`, `Cross-Origin-{Opener,Embedder,Resource}-Policy`,
+      `Permissions-Policy`, `Strict-Transport-Security` (khi https);
+      `/`, `/api/*`, `/data/*` đặt `Cache-Control: no-store`.
+
+      **Lỗi.** 5xx luôn trả `{"detail":"Lỗi nội bộ máy chủ"}` (chi tiết chỉ ở log
+      máy chủ, đã che mật khẩu). 422 chỉ gồm `loc`, `msg`, `type` — không dội lại
+      dữ liệu đã gửi.
   - name: Hệ thống
 
 paths:
@@ -823,7 +841,8 @@ paths:
         12 giờ) — mọi endpoint khác (trừ danh sách công khai) đòi cookie này.
 
         Chặn dò mật khẩu: quá 10 lần sai trong 10 phút theo IP HOẶC theo tên
-        tài khoản thì trả 429.
+        tài khoản thì trả 429. Cần header `X-Requested-With: XMLHttpRequest`
+        (xem mục Đăng nhập ở trên), thiếu thì 403.
       requestBody:
         required: true
         content:
@@ -1238,6 +1257,12 @@ components:
           description: |
             RTSP URL, đường dẫn file, hoặc chỉ số thiết bị webcam. Với
             `source_type: rtsp` bắt buộc là URL đầy đủ, thiếu `://` trả 422.
+            Chỉ chấp nhận scheme `rtsp`, `rtsps`, `http`, `https` (go2rtc còn hiểu
+            `exec:`, `ffmpeg:`, `file:` — bị từ chối 422 vì cho phép là chạy lệnh/đọc
+            tệp tuỳ ý). Không nhận host `0.0.0.0`, link-local (`169.254.x.x`),
+            multicast, hay loopback trỏ vào cổng dịch vụ nội bộ (80, 443, 1984,
+            8199, 8555, 18554). Nguồn `file` chỉ chạy được khi tệp nằm trong
+            `uploads/` (hoặc thư mục khai ở biến môi trường `HORUS_MEDIA_DIRS`).
           example: rtsp://10.0.0.21:554/stream1
         code: { type: string, maxLength: 60, example: CAM-01 }
         area_name:

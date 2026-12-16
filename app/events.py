@@ -146,7 +146,8 @@ class EventStore:
         ]
         try:
             payload = b"".join(frames)
-            proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=120)
+            # nosemgrep (lệnh cố định, đường dẫn do server sinh từ event_id nội bộ)
+            proc = subprocess.run(cmd, input=payload, capture_output=True, timeout=120)  # nosec B603 nosemgrep
             if proc.returncode != 0:
                 print(f"[Events] ffmpeg lỗi khi dựng đoạn ghi: "
                       f"{proc.stderr.decode('utf-8', 'replace')[:300]}")
