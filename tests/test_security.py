@@ -53,9 +53,9 @@ for label, resp in [("trang chủ", anon.get("/")), ("API 401", anon.get("/api/v
 csp = anon.get("/").headers["content-security-policy"]
 check("CSP không cho unsafe-inline/unsafe-eval ở script-src", "script-src 'self';" in csp and "unsafe-eval" not in csp)
 check("CSP không có nguồn ngoài (http(s)://...)", not re.search(r"https?://", csp))
-check("/ và /api/* không cho đệm (no-store)",
-      anon.get("/").headers.get("cache-control") == "no-store"
-      and anon.get("/api/v1/cameras").headers.get("cache-control") == "no-store")
+check("/ và /api/* không cho đệm, cấm proxy sửa nội dung (no-store, no-transform)",
+      anon.get("/").headers.get("cache-control") == "no-store, no-transform"
+      and anon.get("/api/v1/cameras").headers.get("cache-control") == "no-store, no-transform")
 check("static vẫn kiểm lại bằng ETag (no-cache)", "no-cache" in anon.get("/static/app.js").headers.get("cache-control", ""))
 check("không lộ header server", "server" not in anon.get("/").headers)
 

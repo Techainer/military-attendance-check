@@ -87,8 +87,13 @@ def apply_security_headers(headers, path: str, https: bool) -> None:
     if https:
         headers["Strict-Transport-Security"] = HSTS
     if path.startswith(NO_STORE_PREFIXES) or path == "/":
-        headers["Cache-Control"] = "no-store"
+        # no-transform: proxies/CDNs (e.g. the Cloudflare tunnel used for remote
+        # tests) must not rewrite the page or inject scripts such as the
+        # Web Analytics beacon, which the CSP would then block.
+        headers["Cache-Control"] = "no-store, no-transform"
         headers["Pragma"] = "no-cache"
+    elif headers.get("content-type", "").startswith("text/html"):
+        headers["Cache-Control"] = "no-cache, no-transform"
     # Không lộ phần mềm máy chủ
     if "server" in headers:
         del headers["server"]

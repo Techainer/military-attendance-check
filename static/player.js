@@ -51,7 +51,13 @@ async function probeGo2rtc(proxyBase, timeoutMs = 3000) {
 // Camera là H.265/HEVC; nhiều trình duyệt không chơi được HEVC qua MSE/WebRTC.
 // go2rtc có sẵn bản chuyển mã H.264 (tên luồng hậu tố "_h264") — chọn bản nào
 // theo đúng gợi ý trong nhiệm vụ: thử MediaSource rồi thử khả năng WebRTC.
+const HEVC_BROKEN_KEY = 'horus_hevc_broken';
+
 function supportsHevc() {
+    // Trình duyệt từng báo "nhận HEVC" nhưng thực tế không giải được (vd.
+    // MediaSource.isTypeSupported trả true với level thấp, camera phát level
+    // cao hơn) → nhớ trong phiên, các lần sau đi thẳng luồng _h264.
+    try { if (sessionStorage.getItem(HEVC_BROKEN_KEY) === '1') return false; } catch (e) { /* storage bị chặn */ }
     try {
         if (window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"')) {
             return true;
@@ -500,10 +506,32 @@ async function startGo2rtc(imgEl, cameraId, overlayEnabled, variant, cfg) {
 
     const name = streamName(cameraId, variant);
     video.src = `${cfg.go2rtc_proxy_base}/api/ws?src=${encodeURIComponent(name)}`;
+    watchHevcFallback(state, cfg, name);
 
     startDetections(state);
     startRenderLoop(state);
     startStatusWatch(state);
+}
+
+// Luồng HEVC mà trình duyệt không giải được (MEDIA_ERR_SRC_NOT_SUPPORTED) →
+// chờ một nhịp xem WebRTC có tự lên hình không; vẫn chưa có khung hình thì
+// chuyển sang bản chuyển mã "_h264" và nhớ cho cả phiên.
+function watchHevcFallback(state, cfg, name) {
+    if (name.endsWith('_h264')) return;
+    const el = state.video && state.video.video;
+    if (!el) return;
+    const onError = () => {
+        const err = el.error;
+        if (!err || err.code !== 4) return; // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED
+        setTimeout(() => {
+            if (_state.get(state.imgEl) !== state) return;
+            if (el.readyState >= 2 && !el.error) return; // WebRTC đã có hình
+            try { sessionStorage.setItem(HEVC_BROKEN_KEY, '1'); } catch (e) { /* storage bị chặn */ }
+            el.removeEventListener('error', onError);
+            state.video.src = `${cfg.go2rtc_proxy_base}/api/ws?src=${encodeURIComponent(`${name}_h264`)}`;
+        }, 4000);
+    };
+    el.addEventListener('error', onError);
 }
 
 // ---------------------------------------------------------------- API công khai
