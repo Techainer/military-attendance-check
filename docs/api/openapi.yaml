@@ -238,7 +238,10 @@ paths:
     get:
       tags: [Camera]
       summary: Đọc giờ camera (ISAPI) và độ lệch so với giờ máy chủ
-      description: CHỈ ĐỌC — không chỉnh gì trên camera. QTHT.
+      description: |
+        CHỈ ĐỌC — không chỉnh gì trên camera. QTHT.
+        Camera không đọc được (mất mạng, sai mật khẩu, không phải Hikvision...)
+        vẫn trả 200 với `reachable: false`, `offset_s: null`.
       responses:
         '200':
           description: OK
@@ -247,11 +250,6 @@ paths:
               schema: { $ref: '#/components/schemas/CameraClock' }
         '404':
           $ref: '#/components/responses/NotFound'
-        '502':
-          description: Không đọc được giờ camera (mất mạng, sai mật khẩu, không phải Hikvision...).
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
 
   /cameras/{camera_id}/clock/sync:
     parameters:
@@ -795,12 +793,12 @@ paths:
                 note: { type: string }
       responses:
         '200':
-          description: OK
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Event' }
-        '409':
-          description: Sự kiện đã được xác nhận trước đó
+          description: |
+            OK. Sự kiện đã xác nhận trước đó thì trả nguyên bản ghi cũ
+            (idempotent, không ghi đè người xác nhận).
 
   /events/{event_id}/clip:
     parameters:
@@ -1295,8 +1293,9 @@ components:
       description: |
         Giờ camera đọc qua ISAPI (Hikvision) và độ lệch so với giờ máy chủ.
         Chỉ áp dụng cho camera RTSP có user/mật khẩu trong `source_uri` — các
-        loại nguồn khác (tệp, webcam) trả 502.
+        loại nguồn khác (tệp, webcam) trả `reachable: false`.
       properties:
+        reachable: { type: boolean, description: false khi không đọc được giờ camera. }
         camera_time: { type: string, description: localTime thô đọc từ camera. }
         server_time: { type: string, format: date-time }
         offset_s:

@@ -4026,6 +4026,7 @@ async function refreshCameraClock(cameraId) {
         const res = await fetch(`/api/v1/cameras/${cameraId}/clock`);
         if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
+        if (data.reachable === false) throw new Error('unreachable');
         const offset = Math.round(data.offset_s || 0);
         const sign = offset >= 0 ? '+' : '';
         cell.innerHTML = `<span class="cell-subtext">lệch ${sign}${offset}s</span>
