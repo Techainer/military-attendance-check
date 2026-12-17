@@ -309,6 +309,21 @@ if data_lines:
 check("đóng kênh thì huỷ đăng ký client", api.events._subscribers == [],
       str(api.events._subscribers))
 
+print("\n[clock] Camera mất kết nối: GET giờ trả 200 reachable=false, không 502")
+_orig_load, _orig_read = api._load_cameras, api.camera_clock.read
+api._load_cameras = lambda: [{"id": "cam_offline", "source_uri": "rtsp://u:p@192.0.2.10/s"}]
+def _boom(_cam):
+    raise OSError("No route to host")
+api.camera_clock.read = _boom
+try:
+    r = client.get("/api/v1/cameras/cam_offline/clock")
+    check("clock offline -> 200", r.status_code == 200, f"{r.status_code} {r.text[:120]}")
+    check("clock offline reachable=false, offset null",
+          r.json().get("reachable") is False and r.json().get("offset_s") is None, r.text[:120])
+    check("clock offline không lộ mật khẩu", "u:p" not in r.text)
+finally:
+    api._load_cameras, api.camera_clock.read = _orig_load, _orig_read
+
 print()
 if failures:
     print(f"{len(failures)} kiểm thử KHÔNG đạt:")
