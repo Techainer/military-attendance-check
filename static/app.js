@@ -4362,10 +4362,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // để biết có đang đăng nhập hay không, KHÔNG tin localStorage: giá trị đó
     // phía client tự sửa được, không chứng minh được gì về quyền thật.
     try {
-        const res = await fetch('/api/v1/auth/me');
+        const res = await fetch('/api/v1/auth/session');
         if (res.ok) {
-            const user = await res.json();
-            if (ROLES[user.role]) {
+            const user = (await res.json()).user;
+            if (user && ROLES[user.role]) {
                 enterApp(user);
                 return;
             }

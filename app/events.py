@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import List, Optional
 
 import subprocess
+import threading
 
 import cv2
 
@@ -67,6 +68,10 @@ class EventStore:
         self.snapshot_dir.mkdir(parents=True, exist_ok=True)
         self._subscribers: List[asyncio.Queue] = []
         self._seq = 0
+        # Mọi đọc-sửa-ghi events.json (thêm sự kiện từ vòng AI, cập nhật, ack từ
+        # API) chạy ở các thread khác nhau (asyncio.to_thread) — khoá để không
+        # ghi đè mất thay đổi của nhau (lost update).
+        self._file_lock = threading.RLock()
 
     # ---------- kênh realtime ----------
 
@@ -206,9 +211,10 @@ class EventStore:
         """
         event["snapshot_url"] = self._save_snapshot(frame, event["id"])
 
-        events = read_json_list(self.events_file)
-        events.insert(0, event)
-        write_json_list(self.events_file, events[:MAX_STORED_EVENTS])
+        with self._file_lock:
+            events = read_json_list(self.events_file)
+            events.insert(0, event)
+            write_json_list(self.events_file, events[:MAX_STORED_EVENTS])
         return event
 
     def emit(
@@ -268,17 +274,18 @@ class EventStore:
         """Đọc-sửa-ghi ``events.json``, KHÔNG publish (xem ``update``/``update_async``).
         ``detail`` được GỘP vào detail cũ thay vì đè hẳn, để không mất các
         trường không đổi (vd. ``zone_name``, ``dwell_seconds``)."""
-        events = read_json_list(self.events_file)
-        for event in events:
-            if event.get("id") != event_id:
-                continue
-            for key, value in fields.items():
-                if key == "detail" and isinstance(value, dict):
-                    event["detail"] = {**(event.get("detail") or {}), **value}
-                else:
-                    event[key] = value
-            write_json_list(self.events_file, events)
-            return event
+        with self._file_lock:
+            events = read_json_list(self.events_file)
+            for event in events:
+                if event.get("id") != event_id:
+                    continue
+                for key, value in fields.items():
+                    if key == "detail" and isinstance(value, dict):
+                        event["detail"] = {**(event.get("detail") or {}), **value}
+                    else:
+                        event[key] = value
+                write_json_list(self.events_file, events)
+                return event
         return None
 
     def update(self, event_id: str, **fields) -> Optional[dict]:
@@ -367,17 +374,22 @@ class EventStore:
         return next((e for e in read_json_list(self.events_file) if e.get("id") == event_id), None)
 
     def ack(self, event_id: str, acked_by: str, note: Optional[str] = None) -> Optional[dict]:
-        """Đánh dấu đã xử lý. Trả về ``None`` nếu không tìm thấy sự kiện."""
-        events = read_json_list(self.events_file)
-        for event in events:
-            if event.get("id") != event_id:
-                continue
-            event["acked"] = True
-            event["acked_by"] = acked_by
-            event["acked_at"] = clock.iso()
-            event["ack_note"] = note
-            write_json_list(self.events_file, events)
-            return event
+        """Đánh dấu đã xử lý. Trả về ``None`` nếu không tìm thấy sự kiện.
+        Idempotent và nguyên tử: sự kiện đã ack thì trả nguyên bản ghi cũ (hai
+        người bấm cùng lúc → người bấm trước được ghi, người sau nhận lại bản đó)."""
+        with self._file_lock:
+            events = read_json_list(self.events_file)
+            for event in events:
+                if event.get("id") != event_id:
+                    continue
+                if event.get("acked"):
+                    return event
+                event["acked"] = True
+                event["acked_by"] = acked_by
+                event["acked_at"] = clock.iso()
+                event["ack_note"] = note
+                write_json_list(self.events_file, events)
+                return event
         return None
 
     def pending_count(self) -> int:

@@ -523,6 +523,11 @@ function watchHevcFallback(state, cfg, name) {
     const onError = () => {
         const err = el.error;
         if (!err || err.code !== 4) return; // 4 = MEDIA_ERR_SRC_NOT_SUPPORTED
+        // Chỉ tính lỗi khi MSE đang nạp luồng (src = blob:). Ngắt luồng (ô cuộn
+        // khỏi màn hình, ẩn tab, WebRTC thay MSE) không phải "không giải được HEVC".
+        const src = el.getAttribute('src') || '';
+        if (!src.startsWith('blob:') || el.srcObject) return;
+        if (!(state.video.mseCodecs || '').includes('hvc1')) return;
         setTimeout(() => {
             if (_state.get(state.imgEl) !== state) return;
             if (el.readyState >= 2 && !el.error) return; // WebRTC đã có hình

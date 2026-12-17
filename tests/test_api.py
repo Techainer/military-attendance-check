@@ -324,6 +324,36 @@ try:
 finally:
     api._load_cameras, api.camera_clock.read = _orig_load, _orig_read
 
+print("\n[auth/session] Luôn 200, không 401 khi chưa đăng nhập")
+anon_client = TestClient(api.app, headers=CSRF)
+r = anon_client.get("/api/v1/auth/session")
+check("session chưa đăng nhập -> 200 authenticated=false",
+      r.status_code == 200 and r.json() == {"authenticated": False}, r.text[:120])
+r = client.get("/api/v1/auth/session")
+check("session đã đăng nhập -> user có role",
+      r.status_code == 200 and r.json()["authenticated"] and r.json()["user"].get("role"), r.text[:120])
+
+print("\n[events] Ack đồng thời + ghi sự kiện song song không mất dữ liệu")
+import threading as _th
+_ev = api.events.emit("intrusion", "race test", severity="high")
+_results = []
+def _ack(name):
+    _results.append(api.events.ack(_ev["id"], name))
+def _emit(i):
+    api.events.emit("intrusion", f"song song {i}", severity="low")
+_threads = [_th.Thread(target=_ack, args=(f"user{i}",)) for i in range(8)] + \
+           [_th.Thread(target=_emit, args=(i,)) for i in range(8)]
+[t.start() for t in _threads]; [t.join() for t in _threads]
+_winner = {r["acked_by"] for r in _results}
+check("8 người ack cùng lúc -> chỉ 1 người được ghi", len(_winner) == 1, str(_winner))
+check("ack đã lưu khớp người thắng", api.events.get(_ev["id"])["acked_by"] in _winner)
+_ids = {e["id"] for e in __import__("app.storage", fromlist=["x"]).read_json_list(api.events.events_file)}
+_msgs = {e.get("message") for e in __import__("app.storage", fromlist=["x"]).read_json_list(api.events.events_file)}
+check("8 sự kiện ghi song song đều còn", all(f"song song {i}" in _msgs for i in range(8)))
+check("sự kiện bị ack vẫn còn", _ev["id"] in _ids)
+_tmp_left = [p.name for p in api.events.events_file.parent.glob(".events.json.*.tmp")]
+check("không sót file tạm", not _tmp_left, str(_tmp_left))
+
 print()
 if failures:
     print(f"{len(failures)} kiểm thử KHÔNG đạt:")

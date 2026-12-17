@@ -169,11 +169,14 @@ export class VideoRTC extends HTMLElement {
      * https://developer.chrome.com/blog/autoplay/
      */
     play() {
-        this.video.play().catch(() => {
+        // HORUS: AbortError = play() bị lần nạp nguồn mới (WebRTC thay MSE) cắt
+        // ngang — bình thường, không retry/không log.
+        this.video.play().catch(er => {
+            if (er && er.name === 'AbortError') return;
             if (!this.video.muted) {
                 this.video.muted = true;
-                this.video.play().catch(er => {
-                    console.warn(er);
+                this.video.play().catch(er2 => {
+                    if (!er2 || er2.name !== 'AbortError') console.warn(er2);
                 });
             }
         });
@@ -255,6 +258,8 @@ export class VideoRTC extends HTMLElement {
 
         this.video.addEventListener('error', ev => {
             const err = this.video.error;
+            // HORUS: không có nguồn (đã ngắt luồng) thì không phải lỗi
+            if (!this.video.getAttribute('src') && !this.video.srcObject) return;
             // https://developer.mozilla.org/en-US/docs/Web/API/MediaError/code
             const MEDIA_ERRORS = {
                 1: 'MEDIA_ERR_ABORTED',
@@ -343,8 +348,11 @@ export class VideoRTC extends HTMLElement {
             this.pc = null;
         }
 
-        this.video.src = '';
+        // HORUS: removeAttribute+load thay vì src='' — src rỗng làm Chrome bắn
+        // MEDIA_ERR_SRC_NOT_SUPPORTED "Empty src attribute" mỗi lần ngắt luồng.
+        this.video.removeAttribute('src');
         this.video.srcObject = null;
+        this.video.load();
     }
 
     /**

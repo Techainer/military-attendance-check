@@ -94,6 +94,7 @@ async def no_cache_for_ui(request, call_next):
 PUBLIC_PATHS = {
     "/", "/favicon.ico",
     "/api/v1/auth/login",
+    "/api/v1/auth/session",
     "/api/v1/system/health",
     "/api/time", "/api/v1/system/time",
     # Không nằm trong danh sách công khai theo yêu cầu gốc, nhưng màn đăng
@@ -1340,15 +1341,12 @@ async def v1_stream_events(type: Optional[str] = Query(None, max_length=200), ca
 @app.post("/api/v1/events/{event_id}/ack")
 async def v1_ack_event(event_id: str, body: AckInput):
     """Xác nhận đã xử lý một sự kiện. Kết quả được lưu, khác với nút giả trước đây."""
-    existing = events.get(event_id)
-    if existing is None:
+    # Idempotent + atomic in EventStore.ack: a second ack (other tab, double
+    # click, stale SSE card, two users at once) returns the stored event.
+    result = await asyncio.to_thread(events.ack, event_id, body.acked_by, body.note)
+    if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện")
-    if existing.get("acked"):
-        # Idempotent: a second ack (other tab, double click, stale SSE card)
-        # returns the stored event unchanged instead of an error.
-        return existing
-
-    return events.ack(event_id, body.acked_by, body.note)
+    return result
 
 
 # Clip được chốt ở một task nền CHỜ ĐỦ CLIP_POST_S giây sau sự kiện mới dựng
@@ -2282,6 +2280,17 @@ async def v1_logout(response: Response):
     """Xoá phiên đăng nhập hiện tại."""
     response.delete_cookie(auth.SESSION_COOKIE, path="/", httponly=True, samesite="strict")
     return {"status": "success", "message": "Đã đăng xuất"}
+
+
+@app.get("/api/v1/auth/session")
+async def v1_session(request: Request):
+    """Trạng thái đăng nhập, LUÔN 200: ``{"authenticated": false}`` hoặc
+    ``{"authenticated": true, "user": {...}}``. Giao diện gọi lúc nạp trang
+    thay ``/auth/me`` để trình duyệt không in lỗi 401 khi chưa đăng nhập."""
+    user = auth.verify_session_token(request.cookies.get(auth.SESSION_COOKIE))
+    if user is None:
+        return {"authenticated": False}
+    return {"authenticated": True, "user": user}
 
 
 @app.get("/api/v1/auth/me")

@@ -879,6 +879,25 @@ paths:
                   status: { type: string, example: success }
                   message: { type: string, example: Đã đăng xuất }
 
+  /auth/session:
+    get:
+      tags: [Đăng nhập]
+      summary: Trạng thái đăng nhập (luôn 200)
+      description: |
+        Giao diện gọi lúc nạp trang. Khác `/auth/me`: chưa đăng nhập vẫn trả 200
+        `{"authenticated": false}` để trình duyệt không in lỗi 401 ra console.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authenticated]
+                properties:
+                  authenticated: { type: boolean }
+                  user: { $ref: '#/components/schemas/LoggedInUser' }
+
   /auth/me:
     get:
       tags: [Đăng nhập]
