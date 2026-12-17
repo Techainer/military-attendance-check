@@ -86,10 +86,12 @@ function syncServerClock(isoString) {
 async function fetchServerClock() {
     try {
         const res = await fetch('/api/time');
+        // Máy chủ đang khởi động lại/proxy trả trang lỗi HTML → bỏ qua, lần sau lấy lại
+        if (!res.ok) return;
         const data = await res.json();
         syncServerClock(data.server_time);
     } catch (e) {
-        console.error('Không lấy được giờ máy chủ:', e);
+        console.warn('Không lấy được giờ máy chủ:', e.message);
     }
 }
 
