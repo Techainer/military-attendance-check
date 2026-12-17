@@ -467,6 +467,9 @@ export class VideoRTC extends HTMLElement {
             const sb = ms.addSourceBuffer(msg.value);
             sb.mode = 'segments'; // segments or sequence
             sb.addEventListener('updateend', () => {
+                // HORUS: MediaSource đã bị tháo (WebRTC thay MSE / ngắt luồng) →
+                // đọc sb.buffered ném InvalidStateError; bỏ qua.
+                if (ms.readyState !== 'open') return;
                 if (!sb.updating && bufLen > 0) {
                     try {
                         const data = buf.slice(0, bufLen);
@@ -477,6 +480,7 @@ export class VideoRTC extends HTMLElement {
                     }
                 }
 
+                try {
                 if (!sb.updating && sb.buffered && sb.buffered.length) {
                     const end = sb.buffered.end(sb.buffered.length - 1);
                     const start = end - 5;
@@ -492,14 +496,19 @@ export class VideoRTC extends HTMLElement {
                     this.video.playbackRate = gap > 0.1 ? gap : 0.1;
                     // console.debug('VideoRTC.buffered', gap, this.video.playbackRate, this.video.readyState);
                 }
+                } catch (e) { /* HORUS: SourceBuffer bị gỡ giữa chừng */ }
             });
 
             const buf = new Uint8Array(2 * 1024 * 1024);
             let bufLen = 0;
 
             this.ondata = data => {
+                if (ms.readyState !== 'open') return; // HORUS: MSE đã bị tháo
                 if (sb.updating || bufLen > 0) {
                     const b = new Uint8Array(data);
+                    // HORUS: đệm tạm đầy (trình duyệt nạp chậm) → bỏ phần cũ thay vì RangeError
+                    if (bufLen + b.byteLength > buf.byteLength) bufLen = 0;
+                    if (b.byteLength > buf.byteLength) return;
                     buf.set(b, bufLen);
                     bufLen += b.byteLength;
                     // console.debug('VideoRTC.buffer', b.byteLength, bufLen);

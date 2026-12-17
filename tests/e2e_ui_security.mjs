@@ -106,7 +106,8 @@ check('đang phát (MSE hoặc WebRTC)', mode === 'RTC' || mode === 'MSE', mode)
 check('không có vi phạm CSP khi xem luồng', cspViolations.length === 0, cspViolations[0] || '');
 
 console.log('\n[4b] WebRTC thật (phiên sạch, không móc sự kiện) qua nginx + go2rtc proxy');
-{
+// ICE qua Internet (tunnel dev) đôi khi không lên trong 30s → thử lại 1 lần trước khi kết luận.
+for (let attempt = 1; attempt <= 2; attempt++) {
     const c = await browser.newContext({ ignoreHTTPSErrors: true });
     const p = await c.newPage();
     p.setDefaultTimeout(20000);
@@ -126,9 +127,11 @@ console.log('\n[4b] WebRTC thật (phiên sạch, không móc sự kiện) qua n
         if (m === 'RTC') break;
         m = m.replace('~', '') === 'RTC' ? 'chưa phát' : m;
     }
-    console.log('    kiểu phát:', m);
-    check('WebRTC (kênh signalling /go2rtc/api/ws qua nginx + UDP/TCP 36555) phát được dưới CSP/COEP mới', m === 'RTC', m);
+    console.log(`    kiểu phát (lần ${attempt}):`, m);
     await c.close();
+    if (m !== 'RTC' && attempt < 2) continue;
+    check('WebRTC (kênh signalling /go2rtc/api/ws qua nginx + UDP/TCP 36555) phát được dưới CSP/COEP mới', m === 'RTC', m);
+    break;
 }
 
 console.log('\n[5] SSE phát hiện (/api/v1/detections/stream) và /api/v1/events/stream');
