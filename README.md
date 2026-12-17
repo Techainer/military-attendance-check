@@ -118,7 +118,7 @@ giờ, ca đêm vắt qua nửa đêm), cả hai loại đào tạo và chiến 
 
 ## Requirements
 
-- Python 3.10 or higher
+- Python 3.12 or higher
 - Webcam or video file for testing
 
 ## Installation

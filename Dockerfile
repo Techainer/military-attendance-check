@@ -3,7 +3,7 @@
 # xem docker-compose.gpu.yml.
 ARG TORCH_VARIANT=cpu
 
-FROM python:3.10-slim AS build
+FROM python:3.12-slim AS build
 ARG TORCH_VARIANT
 COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /bin/uv
 # insightface phải biên dịch phần mở rộng C khi cài; libgl1, libglib2.0-0 để
@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
  && python -m venv /opt/venv \
  && uv pip install --python /opt/venv/bin/python \
       --index-url https://download.pytorch.org/whl/${TORCH_VARIANT} \
-      torch==2.9.1 torchvision==0.24.1 \
+      torch==2.10.0 torchvision==0.25.0 \
  && uv pip install --python /opt/venv/bin/python -r req-app.txt lap==0.5.13
 
 # Bản GPU: InsightFace chạy CUDA qua onnxruntime-gpu. Cùng tên import "onnxruntime"
@@ -38,6 +38,10 @@ RUN if [ "$TORCH_VARIANT" != "cpu" ]; then \
       && uv pip install --python /opt/venv/bin/python "onnxruntime-gpu>=1.20,<1.24" \
       && uv pip install --python /opt/venv/bin/python "tensorrt-cu12>=10.9,<10.14" "onnx>=1.16" onnxslim; \
     fi
+
+# torch (py>=3.12) kéo setuptools; uv.lock ghim 80.9.0 mang vendored jaraco.context/wheel dính CVE.
+# Nâng lên >=84 (bản vá). Đặt sau mọi bước cài khác để không bị cài lùi lại.
+RUN uv pip install --python /opt/venv/bin/python "setuptools>=84"
 
 # Tải sẵn model vào image để máy đích chạy được không cần internet
 WORKDIR /build/models
@@ -56,10 +60,10 @@ RUN if [ "$TORCH_VARIANT" = "cpu" ]; then \
       mkdir -p yolo11s_openvino_model; \
     fi
 
-FROM python:3.10-slim
+FROM python:3.12-slim
 # libgl1, libglib2.0-0: opencv-python; fonts-dejavu-core: chữ tiếng Việt vẽ lên ảnh;
 # ffmpeg: dựng clip H.264 cho sự kiện (app/events.py)
-# apt-get upgrade: vá các lỗ hổng HĐH đã có bản sửa (openssl, libc, zlib...) từ lúc image nền python:3.10-slim được dựng
+# apt-get upgrade: vá các lỗ hổng HĐH đã có bản sửa (openssl, libc, zlib...) từ lúc image nền python:3.12-slim được dựng
 RUN apt-get update \
  && apt-get -y upgrade \
  && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 fonts-dejavu-core ffmpeg \
@@ -74,7 +78,7 @@ COPY --from=build /root/.insightface /root/.insightface
 # không có các thư mục nvidia/* này — linker bỏ qua phần không tồn tại, không lỗi.
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    LD_LIBRARY_PATH=/opt/venv/lib/python3.10/site-packages/nvidia/cudnn/lib:/opt/venv/lib/python3.10/site-packages/nvidia/cublas/lib:/opt/venv/lib/python3.10/site-packages/nvidia/cuda_runtime/lib:/opt/venv/lib/python3.10/site-packages/tensorrt_libs
+    LD_LIBRARY_PATH=/opt/venv/lib/python3.12/site-packages/nvidia/cudnn/lib:/opt/venv/lib/python3.12/site-packages/nvidia/cublas/lib:/opt/venv/lib/python3.12/site-packages/nvidia/cuda_runtime/lib:/opt/venv/lib/python3.12/site-packages/tensorrt_libs
 
 WORKDIR /app
 COPY --from=build /build/models/yolo11s.pt ./
