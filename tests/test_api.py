@@ -106,7 +106,8 @@ check("POST ack trả 200", r.status_code == 200, r.text[:200])
 check("ack được lưu", r.json()["acked"] and r.json()["acked_by"].endswith("Hùng"))
 
 r = client.post(f"/api/v1/events/{intrusion_id}/ack", json={"acked_by": "X"})
-check("ack lần hai -> 409", r.status_code == 409, str(r.status_code))
+check("ack lần hai -> 200, giữ người xác nhận cũ",
+      r.status_code == 200 and r.json()["acked_by"].endswith("Hùng"), r.text[:200])
 
 r = client.post(f"/api/v1/events/{intrusion_id}/ack", json={})
 check("thiếu acked_by -> 422", r.status_code == 422, str(r.status_code))

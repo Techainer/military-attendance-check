@@ -1344,7 +1344,9 @@ async def v1_ack_event(event_id: str, body: AckInput):
     if existing is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy sự kiện")
     if existing.get("acked"):
-        raise HTTPException(status_code=409, detail="Sự kiện đã được xác nhận trước đó")
+        # Idempotent: a second ack (other tab, double click, stale SSE card)
+        # returns the stored event unchanged instead of an error.
+        return existing
 
     return events.ack(event_id, body.acked_by, body.note)
 
@@ -2069,13 +2071,17 @@ async def v1_camera_clock(camera_id: str, _qtht=Depends(require_qtht)):
     """Đọc giờ camera qua ISAPI và độ lệch so với giờ máy chủ. CHỈ ĐỌC, không
     chỉnh gì (xem ``POST .../clock/sync``)."""
     cameras, index = _camera_or_404(camera_id)
+    cached = camera_clock.offset_for(camera_id)
+    synced_at = cached.get("synced_at") if cached else None
     try:
         result = await asyncio.to_thread(camera_clock.read, cameras[index])
     except Exception as e:
+        # Camera offline/unreachable is an expected state (the UI polls every
+        # camera row), so answer 200 with reachable=false instead of a 502.
         print(f"[clock] {camera_id}: {mask_credentials(e)}")
-        raise HTTPException(status_code=502, detail="Không đọc được giờ camera (xem log máy chủ)")
-    cached = camera_clock.offset_for(camera_id)
-    result["synced_at"] = cached.get("synced_at") if cached else None
+        return {"reachable": False, "offset_s": None, "synced_at": synced_at}
+    result["reachable"] = True
+    result["synced_at"] = synced_at
     return result
 
 
