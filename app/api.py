@@ -551,7 +551,7 @@ async def register_face(
         }
     except ValueError as e:
         # ValueError do face_engine tự ném với thông điệp cho người dùng (không có ảnh mặt...)
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=security.redact(str(e)))
     except Exception as e:
         print(f"[register_face] {type(e).__name__}: {e}")
         raise HTTPException(status_code=400, detail="Không đăng ký được Face ID")
@@ -642,7 +642,7 @@ async def add_face_samples(
         try:
             embeddings = [face_engine.sample_from_image(frame)]
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=security.redact(str(e)))
         source = "upload"
     else:
         raise HTTPException(status_code=400, detail="Cần chọn một khuôn mặt hoặc tải ảnh lên")

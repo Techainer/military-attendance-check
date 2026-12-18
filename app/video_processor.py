@@ -28,7 +28,7 @@ from pathlib import Path
 from collections import deque
 from typing import Optional, List, Dict, Tuple
 
-from app import clock
+from app import clock, security
 from app.detector import PersonDetector, _iou
 from app.overlay import draw_label, measure_label
 from app.monitor import AttendanceMonitor
@@ -523,7 +523,7 @@ def probe_stream(uri: str) -> Optional[str]:
             cap = open_stream_capture(uri)
             ket_qua["mo_duoc"] = bool(cap.isOpened())
         except Exception as e:                      # nguồn lạ khiến FFMPEG ném lỗi
-            ket_qua["loi"] = str(e).splitlines()[0][:200]
+            ket_qua["loi"] = security.redact(str(e)).splitlines()[0][:200]
         finally:
             if cap is not None:
                 cap.release()
@@ -2277,7 +2277,7 @@ class VideoProcessor:
             print(f"Error processing video: {e}")
             await on_update({
                 'type': 'error',
-                'message': f'Lỗi luồng xử lý video: {str(e)}'
+                'message': 'Lỗi luồng xử lý video (chi tiết xem nhật ký máy chủ)'
             })
 
         return frame_count
