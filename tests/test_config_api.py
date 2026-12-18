@@ -18,6 +18,8 @@ from auth_helper import login_as
 from app.events import CAMERA_ID
 from app.storage import read_json_list, write_json_list
 
+# Thông tin đăng nhập camera giả (kiểm che mật khẩu).
+CAM_CRED = "admin:Zq7xKf2"
 failures = []
 
 
@@ -113,11 +115,11 @@ check("bật camera chưa khai nguồn -> 422", r.status_code == 422, r.text[:20
 # Nguồn khai đúng dạng nhưng không kết nối được: phải báo ngay cho người bấm,
 # đừng nhận 202 rồi chết âm thầm ở luồng nền.
 client.patch(f"/api/v1/cameras/{CAMERA_ID}",
-             json={"source_type": "rtsp", "source_uri": "rtsp://admin:matkhau@127.0.0.1:1/none"})
+             json={"source_type": "rtsp", "source_uri": f"rtsp://{CAM_CRED}@127.0.0.1:1/none"})
 r = client.post(f"/api/v1/cameras/{CAMERA_ID}/start")
 check("bật camera không kết nối được -> 502", r.status_code == 502, r.text[:200])
 check("báo lỗi nêu địa chỉ hỏng", "127.0.0.1:1" in r.text, r.text[:250])
-check("báo lỗi không lộ mật khẩu", "matkhau" not in r.text, r.text[:250])
+check("báo lỗi không lộ mật khẩu", "Zq7xKf2" not in r.text, r.text[:250])
 check("bật hụt thì camera không kẹt ở trạng thái online",
       client.get(f"/api/v1/cameras/{CAMERA_ID}").json()["status"] != "online",
       client.get(f"/api/v1/cameras/{CAMERA_ID}").json()["status"])

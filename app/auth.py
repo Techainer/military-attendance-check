@@ -37,24 +37,28 @@ AUTH_REQUIRED = os.environ.get("AUTH_REQUIRED", "1").strip().lower() not in ("0"
 # Phiên sống bao lâu (giờ). Hết hạn thì cookie còn đó nhưng verify thất bại.
 SESSION_HOURS = float(os.environ.get("AUTH_SESSION_HOURS", "12"))
 
-# Tài khoản dựng sẵn lần đầu chạy. Mật khẩu lấy từ biến môi trường nếu có, để
-# lúc demo trước khách không phải dùng đúng chuỗi ghi trong mã nguồn công khai.
+# Tài khoản dựng sẵn lần đầu chạy. Mật khẩu lấy từ biến môi trường ``password_env``
+# (deploy/gen-env.sh đặt sẵn); KHÔNG có mật khẩu mặc định trong mã nguồn. Thiếu
+# biến thì sinh ngẫu nhiên một lần lúc dựng kho (xem ``_seed_password``).
 SEED_USERS = {
     "cbqh": {
-        "password": os.environ.get("CBQH_PASSWORD", "cbqh@2026"),
+        "password_env": "CBQH_PASSWORD",
         "role": ROLE_CBQH,
         "display_name": "Đại uý Nguyễn Văn Hùng",
         "role_label": "Cán bộ quản lý",
         "avatar": "H",
     },
     "qtht": {
-        "password": os.environ.get("QTHT_PASSWORD", "qtht@2026"),
+        "password_env": "QTHT_PASSWORD",
         "role": ROLE_QTHT,
         "display_name": "Thiếu tá Lê Quang Trung",
         "role_label": "Quản trị hệ thống",
         "avatar": "T",
     },
 }
+
+# Tệp ghi mật khẩu ngẫu nhiên đã sinh (quyền 0600) khi thiếu biến môi trường.
+INITIAL_PASSWORDS_FILE = Path(__file__).parent.parent / "data" / "initial-passwords.txt"
 
 _users = None
 
@@ -65,9 +69,35 @@ def _hash(password: str, salt: str) -> str:
     ).hex()
 
 
+def _seed_password(username: str, env_name: str) -> str:
+    """Mật khẩu ban đầu: lấy từ env; thiếu thì sinh ngẫu nhiên, ghi vào tệp 0600.
+
+    Chỉ chạy lúc dựng kho tài khoản mới (users.json chưa có) nên không sinh lại
+    mỗi lần khởi động; tài khoản đã có trong kho giữ nguyên mật khẩu. Mật khẩu
+    sinh ra không bao giờ in ra log, chỉ log đường dẫn tệp.
+    """
+    password = os.environ.get(env_name, "")
+    if password:
+        return password
+    password = secrets.token_urlsafe(12)
+    INITIAL_PASSWORDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(INITIAL_PASSWORDS_FILE, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(f"{username}: {password}\n")
+    try:
+        os.chmod(INITIAL_PASSWORDS_FILE, 0o600)
+    except OSError:
+        pass
+    print(f"[auth] CẢNH BÁO: {env_name} chưa đặt, đã sinh mật khẩu ngẫu nhiên cho "
+          f"'{username}' và ghi vào {INITIAL_PASSWORDS_FILE} (quyền 0600). Hãy đặt "
+          f"{env_name} hoặc đổi mật khẩu sau khi đăng nhập, rồi xoá tệp này.")
+    return password
+
+
 def _seed() -> dict:
     users = {}
     for username, seed in SEED_USERS.items():
+        password = _seed_password(username, seed["password_env"])
         salt = secrets.token_hex(16)
         users[username] = {
             "role": seed["role"],
@@ -75,7 +105,7 @@ def _seed() -> dict:
             "role_label": seed["role_label"],
             "avatar": seed["avatar"],
             "salt": salt,
-            "password_hash": _hash(seed["password"], salt),
+            "password_hash": _hash(password, salt),
             # Tăng lên mỗi lần đổi mật khẩu để mọi phiên ký bằng số cũ bị
             # verify_session_token() từ chối ngay, không cần danh sách đen.
             "token_version": 0,

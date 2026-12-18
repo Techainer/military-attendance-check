@@ -52,13 +52,15 @@ Bản POC có hai tài khoản khai cứng trong `app/auth.py`, không cơ sở 
 
 | Tài khoản | Mật khẩu | Vai trò | Xem được |
 |---|---|---|---|
-| `cbqh` | `cbqh@2026` | Cán bộ quản lý | Nghiệp vụ huấn luyện (phân hệ I + II) |
-| `qtht` | `qtht@2026` | Quản trị hệ thống | Thêm phân hệ III: camera, vùng, thời khoá biểu, đăng ký khuôn mặt |
+| `cbqh` | đặt bằng `CBQH_PASSWORD` | Cán bộ quản lý | Nghiệp vụ huấn luyện (phân hệ I + II) |
+| `qtht` | đặt bằng `QTHT_PASSWORD` | Quản trị hệ thống | Thêm phân hệ III: camera, vùng, thời khoá biểu, đăng ký khuôn mặt |
 
 Hai biến môi trường `CBQH_PASSWORD` và `QTHT_PASSWORD` chỉ dùng cho **lần chạy
 đầu tiên**, khi hệ thống dựng `data/users.json`. Sau đó đổi mật khẩu ngay trên
-giao diện: bấm vào avatar ở góc trái dưới cùng → Thông tin cá nhân. Xoá
-`data/users.json` là quay về hai tài khoản mặc định.
+giao diện: bấm vào avatar ở góc trái dưới cùng → Thông tin cá nhân. Nếu
+biến chưa đặt, hệ thống sinh mật khẩu ngẫu nhiên một lần và ghi vào
+`data/initial-passwords.txt` (quyền 0600; log chỉ in đường dẫn). Xoá
+`data/users.json` là dựng lại hai tài khoản từ biến môi trường.
 
 **Đây không phải bảo mật thật.** Không có phiên, không có token, và các endpoint
 khác không kiểm quyền — gọi thẳng API vẫn làm được mọi thứ. Vai trò chỉ để giao

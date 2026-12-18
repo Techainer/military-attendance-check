@@ -19,6 +19,9 @@ import app.auth as auth
 from app import security
 from auth_helper import CSRF, login_as
 
+# Thông tin đăng nhập camera giả.
+CAM_SECRET = "Zq7xKf2"
+CAM_CRED = f"admin:{CAM_SECRET}"
 failures = []
 
 
@@ -155,7 +158,7 @@ r = client.post("/api/v1/cameras", json={"name": "x", "source_type": "rtsp", "so
 check("substream_uri cũng bị kiểm", r.status_code == 422, str(r.status_code))
 r = client.post("/api/v1/cameras", json={"name": "x", "source_type": "file", "source_uri": "exec:ls"})
 check("source_type=file với scheme exec: bị từ chối", r.status_code == 422, str(r.status_code))
-good = ["rtsp://admin:pw@192.168.1.64:554/Streaming/Channels/101", "rtsps://cam.local/x",
+good = [f"rtsp://{CAM_CRED}@192.168.1.64:554/Streaming/Channels/101", "rtsps://cam.local/x",
         "http://10.0.0.5/video.mjpg", "rtsp://127.0.0.1:36554/test"]
 made = []
 for uri in good:
@@ -228,8 +231,8 @@ except (WebSocketDisconnect, Exception):
     check("WS go2rtc với Origin lạ bị đóng", True)
 
 print("\n[8] Che bí mật trong log")
-check("redact rtsp://user:pass@", "pass" not in security.redact("lỗi mở rtsp://admin:S3cret@10.0.0.1:554/x") and
-      "rtsp://admin:***@10.0.0.1" in security.redact("rtsp://admin:S3cret@10.0.0.1:554/x"))
+check("redact rtsp://user:pass@", CAM_SECRET not in security.redact(f"lỗi mở rtsp://admin:{CAM_SECRET}@10.0.0.1:554/x") and
+      "rtsp://admin:***@10.0.0.1" in security.redact(f"rtsp://admin:{CAM_SECRET}@10.0.0.1:554/x"))
 check("redact password=/token=", "abc123" not in security.redact('password=abc123 token: abc123 {"secret":"abc123"}'))
 check("redact cookie phiên", "xyz.sig" not in security.redact("Cookie: horus_session=xyz.sig; a=b"))
 

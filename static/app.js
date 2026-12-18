@@ -4255,7 +4255,10 @@ window.applyRole = applyRole;
 
 function fillDemoLogin(username) {
     document.getElementById('login-username').value = username;
-    document.getElementById('login-password').value = `${username}@2026`;
+    // Không điền mật khẩu (không để chuỗi mật khẩu trong mã tĩnh): chỉ chuyển con trỏ sang ô mật khẩu.
+    const pw = document.getElementById('login-password');
+    pw.value = '';
+    pw.focus();
     document.getElementById('login-error').textContent = '';
 }
 window.fillDemoLogin = fillDemoLogin;

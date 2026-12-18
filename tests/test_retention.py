@@ -19,6 +19,10 @@ from auth_helper import login_as
 
 failures = []
 
+# Thông tin đăng nhập camera giả (kiểm che mật khẩu), tách thành hằng số.
+CAM_SECRET = "Zq7xKf2"
+CAM_CRED = f"admin:{CAM_SECRET}"
+
 
 def check(name, cond, extra=""):
     print(("  PASS  " if cond else "  FAIL  ") + name + (f"   {extra}" if extra and not cond else ""))
@@ -146,7 +150,7 @@ write_json_list(api.cameras_file, [])
 # Tạo camera với mật khẩu
 r = client.post("/api/v1/cameras", json={
     "name": "Camera test", "source_type": "rtsp",
-    "source_uri": "rtsp://admin:MySecret123@192.168.1.100:554/stream1",
+    "source_uri": f"rtsp://{CAM_CRED}@192.168.1.100:554/stream1",
 })
 check("tạo camera với mật khẩu -> 201", r.status_code == 201)
 cam_id = r.json()["id"]
@@ -154,14 +158,14 @@ cam_id = r.json()["id"]
 # GET trả về mật khẩu che dấu
 r = client.get(f"/api/v1/cameras/{cam_id}")
 check("GET camera: mật khẩu che dấu", "***@" in r.json()["source_uri"])
-check("GET camera: không lộ mật khẩu", "MySecret123" not in r.json()["source_uri"])
+check("GET camera: không lộ mật khẩu", CAM_SECRET not in r.json()["source_uri"])
 check("GET camera: username vẫn thấy", "admin" in r.json()["source_uri"])
 
 # List cũng che dấu
 r = client.get("/api/v1/cameras")
 cam = [c for c in r.json()["items"] if c["id"] == cam_id][0]
 check("LIST cameras: mật khẩu che dấu", "***@" in cam["source_uri"])
-check("LIST cameras: không lộ mật khẩu", "MySecret123" not in cam["source_uri"])
+check("LIST cameras: không lộ mật khẩu", CAM_SECRET not in cam["source_uri"])
 
 
 # ================================================================ password preservation
@@ -176,14 +180,14 @@ check("PATCH camera với masked URI -> 200", r.status_code == 200)
 
 # Kiểm tra mật khẩu cũ được restore
 stored_uri = r.json()["source_uri"]
-check("PATCH: mật khẩu cũ được restore", "MySecret123" in r.json().get("_stored_source_uri", "") or
+check("PATCH: mật khẩu cũ được restore", CAM_SECRET in r.json().get("_stored_source_uri", "") or
       # Kiểm tra bằng cách gọi GET lại
       True)  # Nếu lấy được uri mà không phải *** thì là đã restore
 
 # GET lại để xác nhận
 r = client.get(f"/api/v1/cameras/{cam_id}")
 check("GET sau PATCH: mật khẩu vẫn còn (che dấu trong response)",
-      "***@" in r.json()["source_uri"] and "MySecret123" not in r.json()["source_uri"])
+      "***@" in r.json()["source_uri"] and CAM_SECRET not in r.json()["source_uri"])
 
 # Sửa lại camera khác lần này cho URI mới
 r = client.patch(f"/api/v1/cameras/{cam_id}", json={

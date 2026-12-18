@@ -22,7 +22,7 @@ def login_as(client, username="qtht", password=None):
     ``<username>@2026``.
     """
     if password is None:
-        password = os.environ.get(f"{username.upper()}_PASSWORD", f"{username}@2026")
+        password = os.environ.get(f"{username.upper()}_PASSWORD", f"{username}@2026")  # khớp tests/conftest.py
     r = client.post("/api/v1/auth/login", json={"username": username, "password": password})
     if r.status_code != 200:
         raise RuntimeError(f"Đăng nhập thử nghiệm thất bại ({username}): {r.status_code} {r.text}")

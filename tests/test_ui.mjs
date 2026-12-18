@@ -212,7 +212,7 @@ check('tài khoản không tồn tại cũng bị từ chối',
 window.fillDemoLogin('cbqh');
 check('nút tài khoản demo điền sẵn thông tin',
     doc.getElementById('login-username').value === 'cbqh'
-    && doc.getElementById('login-password').value === 'cbqh@2026');
+    && doc.getElementById('login-password').value === '');
 await window.handleLogin({ preventDefault() {} });
 await sleep(1800);
 
