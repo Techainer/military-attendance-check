@@ -33,10 +33,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Bản GPU: InsightFace chạy CUDA qua onnxruntime-gpu. Cùng tên import "onnxruntime"
 # với bản CPU đã cài ở req-app.txt (cùng tệp, cài chồng sẽ lẫn lộn bản) nên phải gỡ
 # bản CPU trước khi cài bản GPU. Bản CPU (TORCH_VARIANT=cpu) thì bỏ qua bước này.
+# Ghim CHÍNH XÁC phiên bản TensorRT/ORT: engine trong image horus-trt-cache gắn với
+# đúng bản này (tên tệp YOLO có "trt10-13-3-9-post1", engine ORT gắn bản ORT). Đổi bản
+# => phải dựng lại engine trên L4 và đẩy lại horus-trt-cache (xem VAN-HANH.md).
 RUN if [ "$TORCH_VARIANT" != "cpu" ]; then \
       /opt/venv/bin/python -m pip uninstall -y onnxruntime \
-      && uv pip install --python /opt/venv/bin/python "onnxruntime-gpu>=1.20,<1.24" \
-      && uv pip install --python /opt/venv/bin/python "tensorrt-cu12>=10.9,<10.14" "onnx>=1.16" onnxslim; \
+      && uv pip install --python /opt/venv/bin/python "onnxruntime-gpu==1.23.2" \
+      && uv pip install --python /opt/venv/bin/python "tensorrt-cu12==10.13.3.9.post1" "onnx==1.22.0" "onnxslim==0.1.100"; \
     fi
 
 # torch (py>=3.12) kéo setuptools; uv.lock ghim 80.9.0 mang vendored jaraco.context/wheel dính CVE.
