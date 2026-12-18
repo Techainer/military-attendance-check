@@ -41,6 +41,13 @@ Ghi chú ZAP sau vá: quét lần 1 còn 1 Medium "CSP: Wildcard Directive" do `
 | Unsafe Use Of Target blank (Low) | N/A | Không có `target="_blank"`; test chặn nếu thêm mà thiếu `rel="noopener"` |
 | Potential Clickjacking on Legacy Browsers (Low) | **Đã vá** | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`. Không có `<iframe>` |
 | Integer / chặn tham số | **Đã vá** (bổ sung) | `Query(ge=, le=)` cho `limit`, `page`, `page_size`, `count`, `window_mins`, `overlay`, `fps`…; ngày `YYYY-MM-DD` kiểm bằng pattern (trước đây ngày sai gây 500) |
+| Stored XSS / Reflected XSS (High/Medium) | **Đã đáp ứng** | Dữ liệu người dùng vào DOM qua `esc()` (thoát cả `'`); CSP `script-src 'self'; script-src-attr 'none'` (không `<script>`/`onclick` nội tuyến, mục Missing CSP); `nosniff` + MIME `application/json`. Phản hồi lỗi 422 không dội lại `input`; tên luồng/tệp/id chỉ `[A-Za-z0-9_-]` (regex, `app/security.py`). Test: `tests/test_security.py`, `tests/test_csp_events.mjs` |
+| SSRF (go2rtc proxy, bổ sung) | **Đã đáp ứng** | `app/go2rtc.py` luôn gọi URL upstream cố định (`127.0.0.1`, không lấy host từ client); tên luồng kiểm bằng regex; `/go2rtc/api/*` (cấu hình/`exec:`) chặn 403; nguồn camera qua `validate_source_uri()` (xem hàng SSRF ở trên) |
+| Header Injection / HTTP Response Splitting (Medium) | **Đã đáp ứng** | Không sao chép header từ upstream (go2rtc) hay từ client vào phản hồi; header an toàn do `app/security.py` phát với giá trị cố định; tên tệp tải về qua `safe_filename()` (không chứa CR/LF) |
+| Hardcoded Password in Connection String (Medium) | **Đã vá** | `app/auth.py` không còn mật khẩu mặc định: lấy từ `QTHT_PASSWORD` / `CBQH_PASSWORD` (deploy/gen-env.sh); thiếu thì sinh `secrets.token_urlsafe(12)` một lần lúc dựng `data/users.json`, ghi `data/initial-passwords.txt` (0600), log chỉ in đường dẫn. `static/` (`fillDemoLogin`, nút demo) không còn mật khẩu; chuỗi `rtsp://user:pass@` trong test dựng từ hằng số `CAM_CRED`. Kiểm: `grep -rn "@2026" app static` không có kết quả |
+| Information Exposure Through an Error Message (Low) | **Đã vá** | Thông báo lỗi luồng xử lý video gửi client là chuỗi chung (`app/video_processor.py`, chi tiết chỉ trong log); `ly_do` probe luồng và `detail` của `HTTPException` 400 (`app/api.py`) đi qua `security.redact()` (che `rtsp://user:***@`, password/token) |
+| Missing HSTS / Missing CSP (bổ sung tham chiếu) | **Đã đáp ứng** | `app/security.py` (`apply_security_headers`): HSTS `max-age=31536000` khi https; CSP đầy đủ như hàng Missing CSP (mục 3) |
+| Vulnerable Component — TensorRT/ORT | **Đã vá** | `Dockerfile` ghim phiên bản chính xác TensorRT / onnxruntime / onnx khớp engine trong `horus-trt-cache` (không để pip kéo bản mới làm lệch engine) |
 
 Bandit/Semgrep còn lại sau vá: `B104` (bind `0.0.0.0` — chủ ý: cổng 8199 dự phòng cho LAN, đứng sau nginx; có thể đóng bằng tường lửa), và 20 mức Low (`try/except: pass` trong đoạn dọn dẹp, `subprocess` với lệnh cố định, `assert`…) — không có đầu vào người dùng.
 
@@ -92,6 +99,8 @@ Bandit/Semgrep còn lại sau vá: `B104` (bind `0.0.0.0` — chủ ý: cổng 8
 - Tham số API sai kiểu/ngoài khoảng trả 422 thay vì 500 hoặc xử lý ngầm.
 - Header an toàn do **ứng dụng** phát (một nguồn); nginx chỉ thêm giới hạn tốc độ đăng nhập, `gzip off` cho `/api/`, font cache dài, chặn phương thức lạ (TRACE → 405), bộ mã TLS.
 - Nếu bản sau thêm tài nguyên/CDN, hay `<script>` nội tuyến, CSP sẽ chặn và `tests/test_security.py` báo đỏ.
+
+- **Mật khẩu tài khoản dựng sẵn:** không còn mật khẩu mặc định trong mã. Môi trường triển khai phải đặt `QTHT_PASSWORD`/`CBQH_PASSWORD` (gen-env.sh). Kho `data/users.json` đã có thì giữ nguyên mật khẩu qua mọi lần khởi động; nếu kho chưa có và biến thiếu, mật khẩu ngẫu nhiên được ghi vào `data/initial-passwords.txt` (0600) — đọc rồi xoá tệp, đổi mật khẩu trên giao diện.
 
 ## 6. Cách quét lại / kiểm
 
